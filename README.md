@@ -1,0 +1,3 @@
+# Engo
+
+Backtesting trading strategies
