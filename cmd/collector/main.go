@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"github.com/tuanta7/engo/pkg/lightspeed/realtime"
+	"github.com/tuanta7/engo/pkg/lightspeed/realtime/marketdata"
 )
 
 func main() {
@@ -13,7 +14,7 @@ func main() {
 		panic(err)
 	}
 
-	realtimeClient := realtime.NewSandboxClient(
+	realtimeClient := realtime.NewClient(
 		realtime.WithCredentials(cfg.DNSE.APIKey, cfg.DNSE.APISecret),
 	)
 
@@ -32,4 +33,11 @@ func main() {
 	}
 
 	log.Printf("Authenticated user: %s", userID)
+
+	realtimeClient.Subscribe(
+		ctx,
+		marketdata.OHCLClosedChannel("1m", "json"),
+		[]string{"VN30F1M", "VN30", "VPX", "SSI"},
+		nil,
+	)
 }
