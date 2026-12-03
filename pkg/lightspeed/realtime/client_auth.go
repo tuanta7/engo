@@ -2,7 +2,6 @@ package realtime
 
 import (
 	"context"
-	"log"
 
 	"github.com/coder/websocket"
 	"github.com/tuanta7/engo/pkg/lightspeed/auth"
@@ -18,22 +17,20 @@ func (c *Client) Authenticate(ctx context.Context) (string, error) {
 		"nonce":     nonce,
 	}
 
-	log.Printf("auth payload: %+v", payload)
-
 	encoder := NewEncoder(c.config.Encoding)
 	b, err := encoder.Encode(payload)
 	if err != nil {
 		return "", err
 	}
 
-	c.conn.Write(ctx, websocket.MessageText, b)
+	if err := c.conn.Write(ctx, websocket.MessageText, b); err != nil {
+		return "", err
+	}
 
 	_, b, err = c.conn.Read(ctx)
 	if err != nil {
 		return "", err
 	}
-
-	log.Printf("auth response: %+v", string(b))
 
 	return "", nil
 }

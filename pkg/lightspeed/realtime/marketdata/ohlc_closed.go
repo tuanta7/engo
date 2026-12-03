@@ -1,7 +1,11 @@
 package marketdata
 
-import "fmt"
+import (
+	"fmt"
 
-func OHCLClosedChannel(resolution string, encoding string) string {
+	"github.com/tuanta7/engo/pkg/lightspeed/realtime"
+)
+
+func OHLCClosedChannel(resolution string, encoding realtime.Encoding) string {
 	return fmt.Sprintf("ohlc_closed.%s.%s", resolution, encoding)
 }
