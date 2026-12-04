@@ -1,7 +1,15 @@
 package ohlc
 
-import "context"
+import (
+	"context"
+	"fmt"
 
-func (u *UseCase) CollectOHLC(ctx context.Context, message []byte) error {
+	"github.com/tuanta7/engo/internal/domain"
+)
+
+func (u *UseCase) SaveOHLC(ctx context.Context, candle domain.OHLC) error {
+	if err := u.ohlc.SaveOHLC(ctx, candle); err != nil {
+		return fmt.Errorf("save OHLC candle: %w", err)
+	}
 	return nil
 }

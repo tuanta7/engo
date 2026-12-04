@@ -54,7 +54,7 @@ func (p *ProfileHandler) SaveCredentials(apiKey, apiSecret, password string) err
 		return fmt.Errorf("password must not be empty")
 	}
 
-	profilePath, err := profilePath()
+	path, err := profilePath()
 	if err != nil {
 		return err
 	}
@@ -69,7 +69,7 @@ func (p *ProfileHandler) SaveCredentials(apiKey, apiSecret, password string) err
 		return err
 	}
 
-	return diskwrite.AtomicRename(profilePath, data, 0600)
+	return diskwrite.AtomicRename(path, data)
 }
 
 func profilePath() (string, error) {

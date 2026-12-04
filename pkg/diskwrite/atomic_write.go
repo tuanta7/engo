@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 )
 
-func AtomicRename(path string, data []byte, perm os.FileMode) error {
+func AtomicRename(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	directory, err := os.Open(dir)
 	if err != nil {
@@ -19,11 +19,10 @@ func AtomicRename(path string, data []byte, perm os.FileMode) error {
 	if err != nil {
 		return err
 	}
-
 	tempName := temp.Name()
 	defer os.Remove(tempName)
 
-	if err := temp.Chmod(perm); err != nil {
+	if err := temp.Chmod(0600); err != nil {
 		_ = temp.Close()
 		return fmt.Errorf("set permissions: %w", err)
 	}

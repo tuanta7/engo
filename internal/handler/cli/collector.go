@@ -2,8 +2,12 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"time"
 
+	"github.com/tuanta7/engo/internal/domain"
 	"github.com/tuanta7/engo/internal/usecase/ohlc"
 	"github.com/tuanta7/engo/pkg/lightspeed"
 	"github.com/tuanta7/engo/pkg/lightspeed/realtime"
@@ -41,6 +45,46 @@ func (h *Collector) CollectOHLC(ctx context.Context, cmd *cli.Command) error {
 	return h.ws.Subscribe(ctx,
 		marketdata.OHLCClosedChannel(interval, defaultEncoding),
 		symbols,
-		h.ohlcUC.CollectOHLC,
+		h.saveOHLC,
 	)
+}
+
+func (h *Collector) saveOHLC(ctx context.Context, message []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(message, &fields); err != nil {
+		return fmt.Errorf("decode OHLC message: %w", err)
+	}
+	if _, ok := fields["symbol"]; !ok {
+		// The stream can include subscription status messages alongside candle data.
+		return nil
+	}
+
+	var candle lightspeed.OHLC
+	if err := json.Unmarshal(message, &candle); err != nil {
+		return fmt.Errorf("decode OHLC message: %w", err)
+	}
+	if candle.Symbol == "" {
+		return fmt.Errorf("decode OHLC message: missing symbol")
+	}
+	if !candle.Resolution.Valid() {
+		return fmt.Errorf("decode OHLC message: invalid resolution %q", candle.Resolution)
+	}
+	if candle.Time <= 0 {
+		return fmt.Errorf("decode OHLC message: invalid candle time %d", candle.Time)
+	}
+
+	openTime := time.Unix(candle.Time, 0).UTC()
+	domainCandle := domain.OHLC{
+		Symbol:     candle.Symbol,
+		Resolution: string(candle.Resolution),
+		OpenTime:   openTime,
+		CloseTime:  openTime.Add(candle.Resolution.Duration()),
+		Open:       candle.Open,
+		High:       candle.High,
+		Low:        candle.Low,
+		Close:      candle.Close,
+		Volume:     candle.Volume,
+		CreatedAt:  time.Now().Unix(),
+	}
+	return h.ohlcUC.SaveOHLC(ctx, domainCandle)
 }

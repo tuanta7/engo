@@ -17,7 +17,8 @@ type DNSEConfig struct {
 }
 
 func LoadConfig() (Config, error) {
-	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+	err := godotenv.Load()
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Config{}, err
 	}
 
