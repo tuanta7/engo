@@ -51,3 +51,5 @@ func (c *Client) Subscribe(
 		}
 	}
 }
+
+func (c *Client) Unsubscribe(ctx context.Context, channel string, symbols []string) error

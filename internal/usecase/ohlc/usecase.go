@@ -8,8 +8,8 @@ import (
 )
 
 type Repository interface {
-	GetOHLC(ctx context.Context, symbol string, resolution lightspeed.Resolution, startTime, endTime int64) ([]*domain.OHLC, error)
 	SaveOHLC(ctx context.Context, candle domain.OHLC) error
+	GetOHLC(ctx context.Context, symbol string, resolution lightspeed.Resolution, startTime, endTime int64) ([]*domain.OHLC, error)
 }
 
 type UseCase struct {

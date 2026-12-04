@@ -2,15 +2,17 @@ package main
 
 import (
 	"context"
-	"os"
 
 	"github.com/tuanta7/engo/pkg/mongo"
 )
 
 func main() {
-	_, _ = LoadConfig()
+	cfg, err := LoadConfig()
+	if err != nil {
+		panic(err)
+	}
 
-	mg, err := mongo.NewClient(context.Background(), os.Getenv("MONGO_URI"))
+	mg, err := mongo.NewClient(context.Background(), cfg.Mongo.URI)
 	if err != nil {
 		panic(err)
 	}

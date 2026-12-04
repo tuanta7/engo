@@ -8,12 +8,17 @@ import (
 )
 
 type Config struct {
-	DNSE DNSEConfig
+	DNSE  DNSEConfig
+	Mongo MongoConfig
 }
 
 type DNSEConfig struct {
 	APIKey    string
 	APISecret string
+}
+
+type MongoConfig struct {
+	URI string
 }
 
 func LoadConfig() (Config, error) {
@@ -26,6 +31,9 @@ func LoadConfig() (Config, error) {
 		DNSE: DNSEConfig{
 			APIKey:    os.Getenv("DNSE_API_KEY"),
 			APISecret: os.Getenv("DNSE_API_SECRET"),
+		},
+		Mongo: MongoConfig{
+			URI: os.Getenv("MONGO_URI"),
 		},
 	}, nil
 }

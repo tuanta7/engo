@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
@@ -58,15 +59,17 @@ func collectOHLC(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	ws := realtime.NewClient(realtime.WithCredentials(string(apiKey), string(apiSecret)))
+	ws := realtime.NewSandboxClient(realtime.WithCredentials(string(apiKey), string(apiSecret)))
 	if err := ws.Connect(ctx); err != nil {
 		return err
 	}
 	defer ws.Close()
 
-	if _, err := ws.Authenticate(ctx); err != nil {
+	userID, err := ws.Authenticate(ctx)
+	if err != nil {
 		return err
 	}
+	fmt.Printf("User ID: %s", userID)
 
 	useCase := ohlc.NewUseCase(mongorepo.NewOHLCRepository(nil))
 	handler := clihandler.NewCollector(useCase, ws)

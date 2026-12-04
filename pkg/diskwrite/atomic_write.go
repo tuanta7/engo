@@ -41,6 +41,7 @@ func AtomicRename(path string, data []byte) error {
 		return fmt.Errorf("replace destination file: %w", err)
 	}
 	if err := directory.Sync(); err != nil {
+		// panic?
 		return fmt.Errorf("sync destination directory: %w", err)
 	}
 

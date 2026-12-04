@@ -2,9 +2,11 @@ package realtime
 
 import "sync"
 
+// Stream represents a data channel within a WebSocket connection
 type Stream struct {
-	symbol string
-	data   chan []byte
+	channel string
+	symbols []string
+	data    chan []byte
 }
 
 type Streams struct {

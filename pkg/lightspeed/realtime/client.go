@@ -8,6 +8,7 @@ import (
 	"github.com/coder/websocket"
 )
 
+// Client: https://developers.dnse.com.vn/docs/sdk/build_websocket
 type Client struct {
 	config ClientConfig
 	conn   *websocket.Conn
