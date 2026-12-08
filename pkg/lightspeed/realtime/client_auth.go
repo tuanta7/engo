@@ -5,22 +5,20 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"time"
 
-	"github.com/coder/websocket"
 	"github.com/tuanta7/engo/pkg/lightspeed"
 )
 
 type AuthResponse struct {
 	Action       string `json:"action"`
-	Code         string `json:"code,omitempty"`    // "AUTH_FAILED",
-	Message      string `json:"message,omitempty"` // "authentication failed: invalid signature"
+	Code         string `json:"code,omitempty"`
+	Message      string `json:"message,omitempty"`
 	UserID       string `json:"user_id"`
 	Capabilities struct {
 		BatchDelivery bool `json:"batch_delivery"`
-	}
+	} `json:"capabilities"`
 	RateLimit struct {
 		MessagePerSecond int `json:"messages_per_second"`
 		SubscriptionMax  int `json:"subscriptions_max"`
@@ -35,7 +33,11 @@ func generateSignature(apiKey, apiSecret string) (string, int64, string) {
 	return hex.EncodeToString(mac.Sum(nil)), timestamp, nonce
 }
 
-func (c *Client) Authenticate(ctx context.Context) (string, error) {
+func (c *Client) authenticate(ctx context.Context) (string, error) {
+	if c.conn == nil {
+		return "", fmt.Errorf("dnse websocket: connect before authenticating")
+	}
+
 	signature, timestamp, nonce := generateSignature(c.config.APIKey, c.config.APISecret)
 	payload := map[string]any{
 		"action":    "auth",
@@ -45,27 +47,28 @@ func (c *Client) Authenticate(ctx context.Context) (string, error) {
 		"nonce":     nonce,
 	}
 
-	encoder := NewEncoder(c.config.Encoding)
-	b, err := encoder.Encode(payload)
-	if err != nil {
+	if err := c.write(ctx, payload); err != nil {
 		return "", err
 	}
 
-	if err := c.conn.Write(ctx, websocket.MessageText, b); err != nil {
-		return "", err
-	}
+	readCtx, cancel := c.withTimeout(ctx)
+	defer cancel()
 
-	_, b, err = c.conn.Read(ctx)
+	msgType, b, err := c.conn.Read(readCtx)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("dnse websocket: authentication response: %w", err)
+	} else if msgType != messageType(c.config.Encoding) {
+		return "", fmt.Errorf("dnse websocket: authentication response: unexpected frame type %v for %s encoding", msgType, c.config.Encoding)
 	}
 
 	var resp AuthResponse
-	err = json.Unmarshal(b, &resp)
-	if err != nil {
-		return "", err
+	if err := NewDecoder(c.config.Encoding).Decode(b, &resp); err != nil {
+		return "", fmt.Errorf("dnse websocket: authentication response decode: %w", err)
+	} else if resp.Action == "error" || resp.Code != "" {
+		return "", fmt.Errorf("dnse websocket: authentication failed %s: %s", resp.Code, resp.Message)
+	} else if resp.Action != "auth_success" {
+		return "", fmt.Errorf("dnse websocket: unexpected authentication response %q", resp.Action)
 	}
 
-	// TODO
 	return resp.UserID, nil
 }

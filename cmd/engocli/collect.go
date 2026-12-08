@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
@@ -12,7 +11,10 @@ import (
 	mongorepo "github.com/tuanta7/engo/internal/repository/mongo"
 	"github.com/tuanta7/engo/internal/usecase/ohlc"
 	"github.com/tuanta7/engo/pkg/lightspeed/realtime"
+	"github.com/tuanta7/engo/pkg/mongo"
 	"github.com/urfave/cli/v3"
+
+	_ "github.com/joho/godotenv/autoload"
 )
 
 func collectCmd() *cli.Command {
@@ -59,22 +61,31 @@ func collectOHLC(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	ws := realtime.NewSandboxClient(realtime.WithCredentials(string(apiKey), string(apiSecret)))
-	if err := ws.Connect(ctx); err != nil {
+	ws, err := realtime.NewClient(ctx,
+		realtime.WithCredentials(string(apiKey), string(apiSecret)),
+		//realtime.WithBaseURL(realtime.SandboxBaseURL),
+	)
+	if err != nil {
 		return err
 	}
 	defer ws.Close()
 
-	userID, err := ws.Authenticate(ctx)
+	mongoClient, err := mongo.NewClient(ctx, os.Getenv("MONGO_URI"))
 	if err != nil {
 		return err
 	}
-	fmt.Printf("User ID: %s", userID)
+	defer mongoClient.Close(context.TODO())
 
-	useCase := ohlc.NewUseCase(mongorepo.NewOHLCRepository(nil))
+	ohlcRepo := mongorepo.NewOHLCRepository(mongoClient.Database("engo").Collection("ohlc"))
+	useCase := ohlc.NewUseCase(ohlcRepo)
 	handler := clihandler.NewCollector(useCase, ws)
-	if err := handler.CollectOHLC(ctx, cmd); err != nil && !errors.Is(err, context.Canceled) {
+
+	if err := handler.CollectOHLC(ctx, cmd); err != nil {
 		return err
 	}
+	if err := realtime.Run(ctx, ws); err != nil && !errors.Is(err, context.Canceled) {
+		return err
+	}
+
 	return nil
 }

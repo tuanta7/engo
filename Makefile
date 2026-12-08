@@ -10,7 +10,7 @@ engocli-profile:
 	./bin/engocli profile save
 
 engocli-collect:
-	./bin/engocli collect ohlc -s FPT,SSI -i 5
+	./bin/engocli collect ohlc -s VPX -i 1
 
 get-ipv4:
 	curl -4 ifconfig.me

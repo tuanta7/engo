@@ -42,11 +42,15 @@ func (h *Collector) CollectOHLC(ctx context.Context, cmd *cli.Command) error {
 		return errors.New("invalid interval, must be one of: 1, 3, 5, 15, 30, 1H, 1D, 1W")
 	}
 
-	return h.ws.Subscribe(ctx,
-		marketdata.OHLCClosedChannel(interval, defaultEncoding),
-		symbols,
-		h.saveOHLC,
-	)
+	channelName := marketdata.OHLCClosedChannel(interval, defaultEncoding)
+	if err := h.ws.RegisterHandler(realtime.ChannelTypeOHLCClosed, h.saveOHLC); err != nil {
+		return fmt.Errorf("failed to register handler for %s: %w", channelName, err)
+	}
+	err := h.ws.Subscribe(ctx, []realtime.Channel{{Name: channelName, Symbols: symbols}})
+	if err != nil {
+		return fmt.Errorf("failed to subscribe to %s: %w", channelName, err)
+	}
+	return nil
 }
 
 func (h *Collector) saveOHLC(ctx context.Context, message []byte) error {

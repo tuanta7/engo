@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/coder/websocket"
 	"github.com/vmihailenco/msgpack/v5"
 )
 
@@ -14,6 +15,13 @@ const (
 	EncodingMsgPack Encoding = "msgpack"
 )
 
+func messageType(e Encoding) websocket.MessageType {
+	if e == EncodingMsgPack {
+		return websocket.MessageBinary
+	}
+	return websocket.MessageText
+}
+
 type Encoder struct {
 	encoding Encoding
 }
@@ -22,7 +30,7 @@ func NewEncoder(encoding Encoding) *Encoder {
 	return &Encoder{encoding: encoding}
 }
 
-func (e *Encoder) Encode(data interface{}) ([]byte, error) {
+func (e *Encoder) Encode(data any) ([]byte, error) {
 	switch e.encoding {
 	case EncodingJSON:
 		return json.Marshal(data)

@@ -3,15 +3,14 @@ package realtime
 import "time"
 
 const (
-	maxStreamsPerConn = 200
+	MaxStreamsPerConn = 200
 
-	baseURL        = "wss://ws-openapi.dnse.com.vn/v1/stream"
-	sandboxBaseURL = "wss://ws-sb-openapi.dnse.com.vn/v1/stream"
+	BaseURL        = "wss://ws-openapi.dnse.com.vn/v1/stream"
+	SandboxBaseURL = "wss://ws-sb-openapi.dnse.com.vn/v1/stream"
 
-	defaultAutoReconnect     = true
-	defaultMaxRetries        = 10
-	defaultHeartbeatInterval = 25 * time.Second
-	defaultTimeout           = 60 * time.Second
+	DefaultEncoding          = EncodingJSON
+	DefaultHeartbeatInterval = 25 * time.Second
+	DefaultTimeout           = 60 * time.Second
 )
 
 type ClientConfig struct {
@@ -19,8 +18,6 @@ type ClientConfig struct {
 	APISecret         string
 	BaseURL           string
 	Encoding          Encoding
-	AutoReconnect     bool
-	MaxRetries        int
 	HeartbeatInterval time.Duration
 	Timeout           time.Duration
 }
@@ -37,5 +34,11 @@ func WithCredentials(apiKey, apiSecret string) ClientOption {
 	return func(c *ClientConfig) {
 		c.APIKey = apiKey
 		c.APISecret = apiSecret
+	}
+}
+
+func WithHeartbeatInterval(interval time.Duration) ClientOption {
+	return func(c *ClientConfig) {
+		c.HeartbeatInterval = interval
 	}
 }
