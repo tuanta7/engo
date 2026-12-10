@@ -10,11 +10,15 @@ const (
 )
 
 func (c ChannelType) IsValid() bool {
-	_, ok := channelMap[c]
-	return ok
+	switch c {
+	case ChannelTypeTrade, ChannelTypeTradeExtra, ChannelTypeOHLC, ChannelTypeOHLCClosed:
+		return true
+	default:
+		return false
+	}
 }
 
-var channelMap = map[ChannelType]string{
+var ChannelMap = map[ChannelType]string{
 	ChannelTypeTrade:      "tick",
 	ChannelTypeTradeExtra: "tick_extra",
 	ChannelTypeOHLC:       "ohlc",

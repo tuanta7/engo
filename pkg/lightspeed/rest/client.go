@@ -7,14 +7,13 @@ import (
 )
 
 type Client struct {
-	*http.Client
-
-	config ClientConfig
+	cfg    ClientConfig
+	client *http.Client
 }
 
 func NewClient(opts ...ClientOption) *Client {
 	config := ClientConfig{
-		BaseURL: baseURL,
+		BaseURL: BaseURL,
 		Timeout: defaultTimeout,
 	}
 
@@ -23,7 +22,7 @@ func NewClient(opts ...ClientOption) *Client {
 	}
 
 	return &Client{
-		Client: &http.Client{
+		client: &http.Client{
 			Timeout: config.Timeout,
 			Transport: authenticatedTransport{
 				RoundTripper: http.DefaultTransport,
@@ -31,12 +30,8 @@ func NewClient(opts ...ClientOption) *Client {
 				apiSecret:    config.APISecret,
 			},
 		},
-		config: config,
+		cfg: config,
 	}
-}
-
-func NewSandboxClient(opts ...ClientOption) *Client {
-	return NewClient(append(opts, WithBaseURL(sandboxBaseURL))...)
 }
 
 // Do resolves relative request URLs against the configured DNSE endpoint.
@@ -47,7 +42,7 @@ func (c *Client) Do(req *http.Request) (*http.Response, error) {
 	}
 
 	if !req.URL.IsAbs() {
-		baseURL, err := url.Parse(c.config.BaseURL)
+		baseURL, err := url.Parse(c.cfg.BaseURL)
 		if err != nil {
 			return nil, fmt.Errorf("lightspeed REST: invalid base URL: %w", err)
 		}
@@ -56,5 +51,5 @@ func (c *Client) Do(req *http.Request) (*http.Response, error) {
 		req = resolved
 	}
 
-	return c.Client.Do(req)
+	return c.client.Do(req)
 }

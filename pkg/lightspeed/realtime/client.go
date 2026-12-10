@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -14,8 +15,10 @@ type HandlerFunc func(ctx context.Context, message []byte) error
 
 // Client: https://developers.dnse.com.vn/docs/sdk/build_websocket
 type Client struct {
-	config   ClientConfig
+	mu       sync.RWMutex
+	cfg      ClientConfig
 	conn     *websocket.Conn
+	subs     Subscription
 	handlers map[ChannelType]HandlerFunc
 }
 
@@ -33,12 +36,21 @@ func NewClient(ctx context.Context, opts ...ClientOption) (*Client, error) {
 }
 
 func (c *Client) Close() error {
+	c.mu.Lock()
 	conn := c.conn
 	c.conn = nil
+	c.mu.Unlock()
+
 	if conn != nil {
 		return conn.Close(websocket.StatusNormalClosure, "closing connection")
 	}
 	return nil
+}
+
+func (c *Client) connection() *websocket.Conn {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.conn
 }
 
 func newClient(opts ...ClientOption) *Client {
@@ -54,24 +66,31 @@ func newClient(opts ...ClientOption) *Client {
 	}
 
 	return &Client{
-		config:   config,
+		cfg:      config,
 		handlers: make(map[ChannelType]HandlerFunc),
+		subs: Subscription{
+			ch: make(map[string]Channel),
+		},
 	}
 }
 
 func (c *Client) connect(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	if c.conn != nil {
 		return fmt.Errorf("dnse websocket: client is already connected")
 	}
+
 	connectCtx, cancel := c.withTimeout(ctx)
 	defer cancel()
 
-	endpoint, err := url.Parse(c.config.BaseURL)
+	endpoint, err := url.Parse(c.cfg.BaseURL)
 	if err != nil {
 		return fmt.Errorf("dnse websocket: parse endpoint: %w", err)
 	}
 	query := endpoint.Query()
-	query.Set("encoding", string(c.config.Encoding))
+	query.Set("encoding", string(c.cfg.Encoding))
 	endpoint.RawQuery = query.Encode()
 
 	conn, _, err := websocket.Dial(connectCtx, endpoint.String(), &websocket.DialOptions{})
@@ -90,12 +109,12 @@ func (c *Client) connect(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("dnse websocket: welcome: %w", err)
 	}
-	if msgType != messageType(c.config.Encoding) {
-		return fmt.Errorf("dnse websocket: welcome: unexpected frame type %v for %s encoding", msgType, c.config.Encoding)
+	if msgType != messageType(c.cfg.Encoding) {
+		return fmt.Errorf("dnse websocket: welcome: unexpected frame type %v for %s encoding", msgType, c.cfg.Encoding)
 	}
 
 	var welcome map[string]any
-	decoder := NewDecoder(c.config.Encoding)
+	decoder := NewDecoder(c.cfg.Encoding)
 	if err := decoder.Decode(b, &welcome); err != nil {
 		return fmt.Errorf("dnse websocket: welcome decode: %w", err)
 	}
@@ -118,7 +137,7 @@ func (c *Client) connect(ctx context.Context) error {
 }
 
 func (c *Client) heartbeat(ctx context.Context) error {
-	interval := c.config.HeartbeatInterval
+	interval := c.cfg.HeartbeatInterval
 	if interval <= 0 {
 		interval = DefaultHeartbeatInterval
 	}
@@ -141,18 +160,23 @@ func (c *Client) heartbeat(ctx context.Context) error {
 	}
 }
 
-func (c *Client) read(ctx context.Context, conn *websocket.Conn) error {
+func (c *Client) read(ctx context.Context) error {
+	conn := c.connection()
+	if conn == nil {
+		return fmt.Errorf("dnse websocket: cannot read before connection is established")
+	}
+
 	msgType, raw, err := conn.Read(ctx)
 	if err != nil {
 		return err
+	} else if msgType != messageType(c.cfg.Encoding) {
+		return fmt.Errorf("dnse websocket: unexpected frame type %v for %s encoding", msgType, c.cfg.Encoding)
 	}
-	if msgType != messageType(c.config.Encoding) {
-		return fmt.Errorf("dnse websocket: unexpected frame type %v for %s encoding", msgType, c.config.Encoding)
-	}
+
 	log.Printf("dnse websocket: received message: %s", string(raw))
 
 	var message map[string]any
-	if err := NewDecoder(c.config.Encoding).Decode(raw, &message); err != nil {
+	if err := NewDecoder(c.cfg.Encoding).Decode(raw, &message); err != nil {
 		return fmt.Errorf("dnse websocket: decode message: %w", err)
 	}
 
@@ -165,10 +189,13 @@ func (c *Client) read(ctx context.Context, conn *websocket.Conn) error {
 				pong["timestamp"] = timestamp
 			}
 			return c.write(ctx, pong)
-		case "pong", "welcome", "auth_success", "subscribed", "unsubscribed":
+		case "pong", "welcome", "auth_success":
 			return nil
 		case "connection_expired":
 			return fmt.Errorf("dnse websocket: connection expired")
+		case "subscribed":
+			return c.handleSubscribed(raw)
+		case "unsubscribed":
 		case "error":
 			code, _ := message["code"].(string)
 			text, _ := message["message"].(string)
@@ -184,7 +211,10 @@ func (c *Client) read(ctx context.Context, conn *websocket.Conn) error {
 		return nil
 	}
 
-	if handler := c.handlers[ChannelType(t)]; handler != nil {
+	c.mu.RLock()
+	handler := c.handlers[ChannelType(t)]
+	c.mu.RUnlock()
+	if handler != nil {
 		if err := handler(ctx, raw); err != nil {
 			return fmt.Errorf("dnse websocket: message handler: %w", err)
 		}
@@ -193,24 +223,24 @@ func (c *Client) read(ctx context.Context, conn *websocket.Conn) error {
 }
 
 func (c *Client) write(ctx context.Context, payload any) error {
-	data, err := NewEncoder(c.config.Encoding).Encode(payload)
+	data, err := NewEncoder(c.cfg.Encoding).Encode(payload)
 	if err != nil {
 		return err
 	}
 
-	conn := c.conn
+	conn := c.connection()
 	if conn == nil {
 		return fmt.Errorf("dnse websocket: cannot write before connection is established")
 	}
 
 	writeCtx, cancel := c.withTimeout(ctx)
 	defer cancel()
-	return conn.Write(writeCtx, messageType(c.config.Encoding), data)
+	return conn.Write(writeCtx, messageType(c.cfg.Encoding), data)
 }
 
 func (c *Client) withTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
-	if c.config.Timeout <= 0 {
+	if c.cfg.Timeout <= 0 {
 		return context.WithCancel(ctx)
 	}
-	return context.WithTimeout(ctx, c.config.Timeout)
+	return context.WithTimeout(ctx, c.cfg.Timeout)
 }

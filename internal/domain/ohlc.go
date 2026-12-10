@@ -11,6 +11,6 @@ type OHLC struct {
 	High       float64   `json:"h" bson:"h"`
 	Low        float64   `json:"l" bson:"l"`
 	Close      float64   `json:"c" bson:"c"`
-	Volume     float64   `json:"v" bson:"v"`
+	Volume     int64     `json:"v" bson:"v"`
 	CreatedAt  int64     `json:"createdAt" bson:"createdAt"`
 }

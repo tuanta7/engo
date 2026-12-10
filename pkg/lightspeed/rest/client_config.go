@@ -3,8 +3,8 @@ package rest
 import "time"
 
 const (
-	baseURL        = "https://openapi.dnse.com.vn"
-	sandboxBaseURL = "https://sb-openapi.dnse.com.vn"
+	BaseURL        = "https://openapi.dnse.com.vn"
+	SandboxBaseURL = "https://sb-openapi.dnse.com.vn"
 
 	defaultTimeout = 60 * time.Second
 )

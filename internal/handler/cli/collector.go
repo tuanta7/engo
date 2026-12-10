@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -42,53 +41,35 @@ func (h *Collector) CollectOHLC(ctx context.Context, cmd *cli.Command) error {
 		return errors.New("invalid interval, must be one of: 1, 3, 5, 15, 30, 1H, 1D, 1W")
 	}
 
-	channelName := marketdata.OHLCClosedChannel(interval, defaultEncoding)
-	if err := h.ws.RegisterHandler(realtime.ChannelTypeOHLCClosed, h.saveOHLC); err != nil {
-		return fmt.Errorf("failed to register handler for %s: %w", channelName, err)
+	if err := marketdata.RegisterOHLCClosedHandler(h.ws, h.saveOHLC); err != nil {
+		return fmt.Errorf("failed to register handler for OHLC closed: %w", err)
 	}
-	err := h.ws.Subscribe(ctx, []realtime.Channel{{Name: channelName, Symbols: symbols}})
-	if err != nil {
+
+	channelName := marketdata.OHLCClosedChannel(interval, defaultEncoding)
+	channels := []realtime.Channel{
+		{Name: channelName, Symbols: symbols},
+	}
+
+	if err := h.ws.Subscribe(ctx, channels); err != nil {
 		return fmt.Errorf("failed to subscribe to %s: %w", channelName, err)
 	}
+
 	return nil
 }
 
-func (h *Collector) saveOHLC(ctx context.Context, message []byte) error {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(message, &fields); err != nil {
-		return fmt.Errorf("decode OHLC message: %w", err)
-	}
-	if _, ok := fields["symbol"]; !ok {
-		// The stream can include subscription status messages alongside candle data.
-		return nil
-	}
-
-	var candle lightspeed.OHLC
-	if err := json.Unmarshal(message, &candle); err != nil {
-		return fmt.Errorf("decode OHLC message: %w", err)
-	}
-	if candle.Symbol == "" {
-		return fmt.Errorf("decode OHLC message: missing symbol")
-	}
-	if !candle.Resolution.Valid() {
-		return fmt.Errorf("decode OHLC message: invalid resolution %q", candle.Resolution)
-	}
-	if candle.Time <= 0 {
-		return fmt.Errorf("decode OHLC message: invalid candle time %d", candle.Time)
-	}
-
-	openTime := time.Unix(candle.Time, 0).UTC()
-	domainCandle := domain.OHLC{
-		Symbol:     candle.Symbol,
-		Resolution: string(candle.Resolution),
+func (h *Collector) saveOHLC(ctx context.Context, m marketdata.OHLCClosedMessage) error {
+	openTime := time.Unix(m.Time, 0).UTC()
+	candle := domain.OHLC{
+		Symbol:     m.Symbol,
+		Resolution: string(m.Resolution),
 		OpenTime:   openTime,
-		CloseTime:  openTime.Add(candle.Resolution.Duration()),
-		Open:       candle.Open,
-		High:       candle.High,
-		Low:        candle.Low,
-		Close:      candle.Close,
-		Volume:     candle.Volume,
+		CloseTime:  openTime.Add(m.Resolution.Duration()),
+		Open:       m.Open,
+		High:       m.High,
+		Low:        m.Low,
+		Close:      m.Close,
+		Volume:     m.Volume,
 		CreatedAt:  time.Now().Unix(),
 	}
-	return h.ohlcUC.SaveOHLC(ctx, domainCandle)
+	return h.ohlcUC.SaveOHLC(ctx, candle)
 }

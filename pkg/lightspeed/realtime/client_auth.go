@@ -34,14 +34,15 @@ func generateSignature(apiKey, apiSecret string) (string, int64, string) {
 }
 
 func (c *Client) authenticate(ctx context.Context) (string, error) {
-	if c.conn == nil {
+	conn := c.connection()
+	if conn == nil {
 		return "", fmt.Errorf("dnse websocket: connect before authenticating")
 	}
 
-	signature, timestamp, nonce := generateSignature(c.config.APIKey, c.config.APISecret)
+	signature, timestamp, nonce := generateSignature(c.cfg.APIKey, c.cfg.APISecret)
 	payload := map[string]any{
 		"action":    "auth",
-		"api_key":   c.config.APIKey,
+		"api_key":   c.cfg.APIKey,
 		"signature": signature,
 		"timestamp": timestamp,
 		"nonce":     nonce,
@@ -54,15 +55,15 @@ func (c *Client) authenticate(ctx context.Context) (string, error) {
 	readCtx, cancel := c.withTimeout(ctx)
 	defer cancel()
 
-	msgType, b, err := c.conn.Read(readCtx)
+	msgType, b, err := conn.Read(readCtx)
 	if err != nil {
 		return "", fmt.Errorf("dnse websocket: authentication response: %w", err)
-	} else if msgType != messageType(c.config.Encoding) {
-		return "", fmt.Errorf("dnse websocket: authentication response: unexpected frame type %v for %s encoding", msgType, c.config.Encoding)
+	} else if msgType != messageType(c.cfg.Encoding) {
+		return "", fmt.Errorf("dnse websocket: authentication response: unexpected frame type %v for %s encoding", msgType, c.cfg.Encoding)
 	}
 
 	var resp AuthResponse
-	if err := NewDecoder(c.config.Encoding).Decode(b, &resp); err != nil {
+	if err := NewDecoder(c.cfg.Encoding).Decode(b, &resp); err != nil {
 		return "", fmt.Errorf("dnse websocket: authentication response decode: %w", err)
 	} else if resp.Action == "error" || resp.Code != "" {
 		return "", fmt.Errorf("dnse websocket: authentication failed %s: %s", resp.Code, resp.Message)
