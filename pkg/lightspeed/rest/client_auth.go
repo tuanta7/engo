@@ -1,53 +1,83 @@
 package rest
 
 import (
-	"cmp"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/tuanta7/engo/pkg/lightspeed"
 )
 
-type authenticatedTransport struct {
-	http.RoundTripper
-	apiKey    string
-	apiSecret string
+const signatureAlgorithm = "hmac-sha256"
+
+// signingTransport signs every request the same way as the Python SDK
+// (dnse/api/common.py): an HMAC over the method, path, date and nonce.
+type signingTransport struct {
+	next       http.RoundTripper
+	apiKey     string
+	apiSecret  string
+	apiVersion string
+	now        func() time.Time
+	nonce      func() string
 }
 
-func (t authenticatedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if t.RoundTripper == nil {
-		t.RoundTripper = http.DefaultTransport
-	}
-
-	// Clone so signing does not mutate the caller's request headers.
+func (t *signingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	signed := req.Clone(req.Context())
-	signed.Header = req.Header.Clone()
 	if signed.Header == nil {
 		signed.Header = make(http.Header)
 	}
 
-	method := cmp.Or(strings.ToLower(req.Method), "get")
-	nonce := lightspeed.GenerateNonce()
-	date := time.Now().UTC().Format(time.RFC1123Z)
+	date := t.now().UTC().Format(time.RFC1123Z)
+	nonce := t.nonce()
+	signature := sign(t.apiSecret, signingString(signed.Method, signed.URL, date, nonce))
 
-	signingString := "(request-target): " + method + " " + req.URL.RequestURI() +
+	signed.Header.Set("Date", date)
+	signed.Header.Set("X-Api-Key", t.apiKey)
+	signed.Header.Set("X-Signature", signatureHeader(t.apiKey, signature, nonce))
+	if t.apiVersion != "" {
+		signed.Header.Set("Version", t.apiVersion)
+	}
+
+	return t.next.RoundTrip(signed)
+}
+
+// signingString covers the path only: the query string is not signed.
+func signingString(method string, u *url.URL, date, nonce string) string {
+	if method == "" {
+		method = http.MethodGet
+	}
+	return "(request-target): " + strings.ToLower(method) + " " + u.EscapedPath() +
 		"\ndate: " + date +
 		"\nnonce: " + nonce
+}
 
-	mac := hmac.New(sha256.New, []byte(t.apiSecret))
-	_, _ = mac.Write([]byte(signingString))
+func sign(secret, message string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(message))
+	return url.QueryEscape(base64.StdEncoding.EncodeToString(mac.Sum(nil)))
+}
 
-	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
-	signature = strings.NewReplacer("+", "%2B", "/", "%2F", "=", "%3D").Replace(signature)
-	signatureHeader := fmt.Sprintf("Signature keyId=%q,algorithm=hmac-sha256,headers=(request-target) date,signature=%q,nonce=%q", t.apiKey, signature, nonce)
+func signatureHeader(apiKey, signature, nonce string) string {
+	return fmt.Sprintf(`Signature keyId=%q,algorithm=%q,headers="(request-target) date",signature=%q,nonce=%q`,
+		apiKey, signatureAlgorithm, signature, nonce)
+}
 
-	req.Header.Set("X-Signature", signatureHeader)
-	req.Header.Set("X-Api-Key", t.apiKey)
-	req.Header.Set("Date", date)
-	return t.RoundTripper.RoundTrip(signed)
+func newSigningTransport(cfg Config) *signingTransport {
+	next := cfg.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	return &signingTransport{
+		next:       next,
+		apiKey:     cfg.APIKey,
+		apiSecret:  cfg.APISecret,
+		apiVersion: cfg.APIVersion,
+		now:        time.Now,
+		nonce:      lightspeed.GenerateNonce,
+	}
 }

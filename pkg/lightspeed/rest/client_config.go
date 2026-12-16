@@ -1,32 +1,50 @@
 package rest
 
-import "time"
+import (
+	"net/http"
+	"time"
+)
 
 const (
 	BaseURL        = "https://openapi.dnse.com.vn"
 	SandboxBaseURL = "https://sb-openapi.dnse.com.vn"
 
-	defaultTimeout = 60 * time.Second
+	// DefaultAPIVersion is sent in the "version" header, matching the Python SDK.
+	DefaultAPIVersion = "2026-07-23"
+	DefaultTimeout    = 60 * time.Second
 )
 
-type ClientConfig struct {
-	APIKey    string
-	APISecret string
-	BaseURL   string
-	Timeout   time.Duration
+type Config struct {
+	APIKey     string
+	APISecret  string
+	BaseURL    string
+	APIVersion string
+	Timeout    time.Duration
+	Transport  http.RoundTripper
 }
 
-type ClientOption func(*ClientConfig)
+type Option func(*Config)
 
-func WithBaseURL(baseURL string) ClientOption {
-	return func(c *ClientConfig) {
-		c.BaseURL = baseURL
-	}
+func WithBaseURL(baseURL string) Option {
+	return func(c *Config) { c.BaseURL = baseURL }
 }
 
-func WithCredentials(apiKey, apiSecret string) ClientOption {
-	return func(c *ClientConfig) {
+func WithCredentials(apiKey, apiSecret string) Option {
+	return func(c *Config) {
 		c.APIKey = apiKey
 		c.APISecret = apiSecret
 	}
+}
+
+func WithAPIVersion(version string) Option {
+	return func(c *Config) { c.APIVersion = version }
+}
+
+func WithTimeout(timeout time.Duration) Option {
+	return func(c *Config) { c.Timeout = timeout }
+}
+
+// WithTransport sets the underlying transport; requests are still signed.
+func WithTransport(rt http.RoundTripper) Option {
+	return func(c *Config) { c.Transport = rt }
 }

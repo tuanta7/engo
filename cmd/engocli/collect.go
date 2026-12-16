@@ -10,7 +10,7 @@ import (
 	clihandler "github.com/tuanta7/engo/internal/handler/cli"
 	mongorepo "github.com/tuanta7/engo/internal/repository/mongo"
 	"github.com/tuanta7/engo/internal/usecase/ohlc"
-	"github.com/tuanta7/engo/pkg/lightspeed/realtime"
+	"github.com/tuanta7/engo/pkg/lightspeed/websocket"
 	"github.com/tuanta7/engo/pkg/mongo"
 	"github.com/urfave/cli/v3"
 
@@ -61,9 +61,9 @@ func collectOHLC(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	ws, err := realtime.NewClient(ctx,
-		realtime.WithCredentials(string(apiKey), string(apiSecret)),
-		//realtime.WithBaseURL(realtime.SandboxBaseURL),
+	ws, err := websocket.NewClient(ctx,
+		websocket.WithCredentials(string(apiKey), string(apiSecret)),
+		//websocket.WithBaseURL(websocket.SandboxBaseURL),
 	)
 	if err != nil {
 		return err
@@ -83,7 +83,7 @@ func collectOHLC(ctx context.Context, cmd *cli.Command) error {
 	if err := handler.CollectOHLC(ctx, cmd); err != nil {
 		return err
 	}
-	if err := realtime.Run(ctx, ws); err != nil && !errors.Is(err, context.Canceled) {
+	if err := ws.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}
 

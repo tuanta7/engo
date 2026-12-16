@@ -1,7 +1,12 @@
 package lightspeed
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
+// Resolution is the OHLC timeframe, as used in the "ohlc.{resolution}" channels
+// and the "resolution" query parameter of the OHLC history API.
 type Resolution string
 
 const (
@@ -15,25 +20,34 @@ const (
 	Resolution1Week     Resolution = "1W"
 )
 
-func (r Resolution) Valid() bool {
-	switch r {
-	case
-		Resolution1Minute,
-		Resolution3Minutes,
-		Resolution5Minutes,
-		Resolution15Minutes,
-		Resolution30Minutes,
-		Resolution1Hour,
-		Resolution1Day,
-		Resolution1Week:
-		return true
-	default:
-		return false
-	}
+// Resolutions lists every supported resolution, shortest first.
+var Resolutions = []Resolution{
+	Resolution1Minute,
+	Resolution3Minutes,
+	Resolution5Minutes,
+	Resolution15Minutes,
+	Resolution30Minutes,
+	Resolution1Hour,
+	Resolution1Day,
+	Resolution1Week,
 }
 
-func (i Resolution) Duration() time.Duration {
-	switch i {
+// ParseResolution converts s into a Resolution, rejecting unsupported values.
+func ParseResolution(s string) (Resolution, error) {
+	r := Resolution(s)
+	if !r.Valid() {
+		return "", fmt.Errorf("lightspeed: invalid resolution %q, must be one of %v", s, Resolutions)
+	}
+	return r, nil
+}
+
+func (r Resolution) Valid() bool {
+	return r.Duration() > 0
+}
+
+// Duration returns the length of one OHLC period, or 0 for an unsupported resolution.
+func (r Resolution) Duration() time.Duration {
+	switch r {
 	case Resolution1Minute:
 		return time.Minute
 	case Resolution3Minutes:
