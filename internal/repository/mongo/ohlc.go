@@ -57,11 +57,56 @@ func (r *OHLCRepository) SaveOHLC(ctx context.Context, candle domain.OHLC) error
 		return errors.New("OHLC repository collection is nil")
 	}
 
-	filter := bson.D{
-		{Key: "symbol", Value: candle.Symbol},
-		{Key: "resolution", Value: candle.Resolution},
-		{Key: "openTime", Value: candle.OpenTime},
-	}
-	_, err := r.collection.ReplaceOne(ctx, filter, candle, options.Replace().SetUpsert(true))
+	_, err := r.collection.ReplaceOne(ctx, ohlcIdentity(candle), candle, options.Replace().SetUpsert(true))
 	return err
+}
+
+// SaveManyOHLC upserts candles in one unordered bulk write.
+func (r *OHLCRepository) SaveManyOHLC(ctx context.Context, candles []domain.OHLC) error {
+	if len(candles) == 0 {
+		return nil
+	}
+
+	models := make([]mongodb.WriteModel, len(candles))
+	for i, c := range candles {
+		models[i] = mongodb.NewReplaceOneModel().
+			SetFilter(ohlcIdentity(c)).
+			SetReplacement(c).
+			SetUpsert(true)
+	}
+	_, err := r.collection.BulkWrite(ctx, models, options.BulkWrite().SetOrdered(false))
+	return err
+}
+
+// LatestOHLC returns the stored OHLC with the latest open time, and false when
+// there is none.
+func (r *OHLCRepository) LatestOHLC(
+	ctx context.Context,
+	symbol string,
+	resolution lightspeed.Resolution,
+) (domain.OHLC, bool, error) {
+	filter := bson.D{
+		{Key: "symbol", Value: symbol},
+		{Key: "resolution", Value: string(resolution)},
+	}
+	opts := options.FindOne().SetSort(bson.D{{Key: "openTime", Value: -1}})
+
+	var candle domain.OHLC
+	err := r.collection.FindOne(ctx, filter, opts).Decode(&candle)
+	if errors.Is(err, mongodb.ErrNoDocuments) {
+		return domain.OHLC{}, false, nil
+	}
+	if err != nil {
+		return domain.OHLC{}, false, err
+	}
+	return candle, true, nil
+}
+
+// ohlcIdentity matches the one stored OHLC per symbol, resolution and period.
+func ohlcIdentity(c domain.OHLC) bson.D {
+	return bson.D{
+		{Key: "symbol", Value: c.Symbol},
+		{Key: "resolution", Value: c.Resolution},
+		{Key: "openTime", Value: c.OpenTime},
+	}
 }

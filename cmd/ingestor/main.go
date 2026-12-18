@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/tuanta7/engo/pkg/mongo"
+	"github.com/tuanta7/engo/pkg/redis"
 )
 
 func main() {
@@ -12,9 +13,17 @@ func main() {
 		panic(err)
 	}
 
-	mg, err := mongo.NewClient(context.Background(), cfg.Mongo.URI)
+	ctx := context.Background()
+
+	mg, err := mongo.NewClient(ctx, cfg.Mongo.URI)
 	if err != nil {
 		panic(err)
 	}
 	defer mg.Close(context.Background())
+
+	rd, err := redis.NewClient(ctx, cfg.Redis.URL)
+	if err != nil {
+		panic(err)
+	}
+	defer rd.Close()
 }
