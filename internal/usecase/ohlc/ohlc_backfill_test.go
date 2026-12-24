@@ -50,7 +50,7 @@ func (r *memoryRepository) GetOHLC(context.Context, string, lightspeed.Resolutio
 	return nil, errors.New("not used")
 }
 
-func (r *memoryRepository) LatestOHLC(_ context.Context, symbol string, res lightspeed.Resolution) (domain.OHLC, bool, error) {
+func (r *memoryRepository) GetLatestOHLC(_ context.Context, symbol string, res lightspeed.Resolution) (domain.OHLC, bool, error) {
 	all := r.list(symbol, string(res))
 	if len(all) == 0 {
 		return domain.OHLC{}, false, nil
@@ -131,7 +131,7 @@ func (s *BackfillSuite) request(lookback time.Duration, symbols ...string) Backf
 }
 
 func (s *BackfillSuite) TestEmptyStoreStartsAtLookback() {
-	saved, err := s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG"))
+	err := s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG"))
 	s.Require().NoError(err)
 
 	got := s.repo.list("HPG", "5")
@@ -139,7 +139,6 @@ func (s *BackfillSuite) TestEmptyStoreStartsAtLookback() {
 	s.Equal(time.Date(2026, 12, 16, 2, 15, 0, 0, time.UTC), got[0].OpenTime, "first full period after now-1h")
 	s.Equal(time.Date(2026, 12, 16, 3, 5, 0, 0, time.UTC), got[len(got)-1].OpenTime, "last period closed before now")
 	s.Len(got, 11)
-	s.Equal(11, saved)
 
 	c := got[0]
 	s.Equal(c.OpenTime.Add(5*time.Minute), c.CloseTime)
@@ -148,7 +147,7 @@ func (s *BackfillSuite) TestEmptyStoreStartsAtLookback() {
 }
 
 func (s *BackfillSuite) TestLivePeriodIsNotStored() {
-	_, err := s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG"))
+	err := s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG"))
 	s.Require().NoError(err)
 
 	for _, c := range s.repo.list("HPG", "5") {
@@ -165,7 +164,7 @@ func (s *BackfillSuite) TestResumesFromLatestStoredAndReplacesIt() {
 	}
 	s.Require().NoError(s.repo.SaveOHLC(s.ctx, partial))
 
-	saved, err := s.uc.Backfill(s.ctx, s.request(24*time.Hour, "HPG"))
+	err := s.uc.Backfill(s.ctx, s.request(24*time.Hour, "HPG"))
 	s.Require().NoError(err)
 
 	s.Require().Len(s.history.requests, 1)
@@ -173,19 +172,17 @@ func (s *BackfillSuite) TestResumesFromLatestStoredAndReplacesIt() {
 
 	got := s.repo.list("HPG", "5")
 	s.Len(got, 4) // 02:50 (replaced), 02:55, 03:00, 03:05
-	s.Equal(4, saved)
 	s.Equal(partial.OpenTime, got[0].OpenTime)
 	s.Equal(int64(1000), got[0].Volume, "the partial OHLC is replaced by DNSE's")
 }
 
 func (s *BackfillSuite) TestUpToDateSeriesOnlyRefetchesLatest() {
-	_, err := s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG"))
+	err := s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG"))
 	s.Require().NoError(err)
 	s.history.requests = nil
 
-	saved, err := s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG"))
+	err = s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG"))
 	s.Require().NoError(err)
-	s.Equal(1, saved)
 	s.Len(s.history.requests, 1)
 	s.Len(s.repo.list("HPG", "5"), 11, "running again adds no duplicates")
 }
@@ -194,10 +191,10 @@ func (s *BackfillSuite) TestSplitsLongRangesIntoWindows() {
 	req := s.request(3*24*time.Hour, "HPG")
 	req.Resolutions = []lightspeed.Resolution{lightspeed.Resolution1Minute}
 
-	saved, err := s.uc.Backfill(s.ctx, req)
+	err := s.uc.Backfill(s.ctx, req)
 	s.Require().NoError(err)
 
-	window := backfillBarsPerRequest * time.Minute
+	window := candlesPerRequest * time.Minute
 	s.Require().Len(s.history.requests, 5) // 4320 minutes in windows of 1000
 	for i, p := range s.history.requests {
 		if i > 0 {
@@ -208,7 +205,7 @@ func (s *BackfillSuite) TestSplitsLongRangesIntoWindows() {
 	s.Equal(s.now, s.history.requests[4].To)
 
 	got := s.repo.list("HPG", "1")
-	s.Equal(saved, len(got), "inclusive window edges are not saved twice")
+	s.Len(got, 4319)
 	for i := 1; i < len(got); i++ {
 		s.Equal(time.Minute, got[i].OpenTime.Sub(got[i-1].OpenTime), "no gaps")
 	}
@@ -217,7 +214,7 @@ func (s *BackfillSuite) TestSplitsLongRangesIntoWindows() {
 func (s *BackfillSuite) TestMisalignedDataFailsTheSeries() {
 	s.history.offset = 2 * time.Minute
 
-	_, err := s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG"))
+	err := s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG"))
 
 	s.ErrorContains(err, "backfill HPG 5")
 	s.ErrorContains(err, "not aligned")
@@ -229,20 +226,19 @@ func (s *BackfillSuite) TestDailyIsNotCheckedForAlignment() {
 	req := s.request(10*24*time.Hour, "HPG")
 	req.Resolutions = []lightspeed.Resolution{lightspeed.Resolution1Day}
 
-	saved, err := s.uc.Backfill(s.ctx, req)
+	err := s.uc.Backfill(s.ctx, req)
 	s.Require().NoError(err)
-	s.Positive(saved)
+	s.NotEmpty(s.repo.list("HPG", string(lightspeed.Resolution1Day)))
 }
 
 func (s *BackfillSuite) TestFailingSeriesDoesNotStopOthers() {
 	s.history.failFor = "VNM"
 
-	saved, err := s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG", "VNM", "FPT"))
+	err := s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG", "VNM", "FPT"))
 
 	s.ErrorContains(err, "backfill VNM 5")
 	s.ErrorContains(err, "DNSE unavailable")
 	s.NotContains(err.Error(), "HPG")
-	s.Equal(22, saved)
 	s.Len(s.repo.list("HPG", "5"), 11)
 	s.Len(s.repo.list("FPT", "5"), 11)
 }
@@ -250,9 +246,9 @@ func (s *BackfillSuite) TestFailingSeriesDoesNotStopOthers() {
 func (s *BackfillSuite) TestSaveError() {
 	s.repo.saveErr = errors.New("mongo down")
 
-	saved, err := s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG"))
+	err := s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG"))
 
-	s.Zero(saved)
+	s.Empty(s.repo.list("HPG", "5"))
 	s.ErrorContains(err, "mongo down")
 }
 
@@ -260,7 +256,7 @@ func (s *BackfillSuite) TestCancelledContextStops() {
 	ctx, cancel := context.WithCancel(s.ctx)
 	cancel()
 
-	_, err := s.uc.Backfill(ctx, s.request(time.Hour, "HPG", "VNM"))
+	err := s.uc.Backfill(ctx, s.request(time.Hour, "HPG", "VNM"))
 
 	s.ErrorIs(err, context.Canceled)
 	s.Len(s.history.requests, 1, "no series after the first")
@@ -278,7 +274,7 @@ func (s *BackfillSuite) TestInvalidRequest() {
 		s.Run(name, func() {
 			req := valid
 			mutate(&req)
-			_, err := s.uc.Backfill(s.ctx, req)
+			err := s.uc.Backfill(s.ctx, req)
 			s.Error(err)
 			s.Empty(s.history.requests)
 		})

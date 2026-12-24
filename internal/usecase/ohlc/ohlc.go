@@ -12,25 +12,24 @@ type Repository interface {
 	// SaveOHLC and SaveManyOHLC upsert by symbol, resolution and open time.
 	SaveOHLC(ctx context.Context, candle domain.OHLC) error
 	SaveManyOHLC(ctx context.Context, candles []domain.OHLC) error
+
+	// GetLatestOHLC returns the stored OHLC with the latest open time, and false when there is none.
+	GetLatestOHLC(ctx context.Context, symbol string, resolution lightspeed.Resolution) (domain.OHLC, bool, error)
 	GetOHLC(ctx context.Context, symbol string, resolution lightspeed.Resolution, startTime, endTime int64) ([]*domain.OHLC, error)
-	// LatestOHLC returns the stored OHLC with the latest open time, and false
-	// when there is none.
-	LatestOHLC(ctx context.Context, symbol string, resolution lightspeed.Resolution) (domain.OHLC, bool, error)
 }
 
-// HistoryClient fetches historical OHLC. *rest.Client implements it.
-type HistoryClient interface {
+type DataSource interface {
 	GetOHLC(ctx context.Context, params rest.GetOHLCParams) (*rest.GetOHLCResult, error)
 }
 
 type UseCase struct {
-	ohlc    Repository
-	history HistoryClient
+	ohlc   Repository
+	source DataSource
 }
 
-func NewUseCase(ohlcRepo Repository, history HistoryClient) *UseCase {
+func NewUseCase(ohlcRepo Repository, source DataSource) *UseCase {
 	return &UseCase{
-		ohlc:    ohlcRepo,
-		history: history,
+		ohlc:   ohlcRepo,
+		source: source,
 	}
 }

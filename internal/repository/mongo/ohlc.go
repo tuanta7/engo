@@ -22,6 +22,18 @@ func NewOHLCRepository(collection *mongodb.Collection) *OHLCRepository {
 	}
 }
 
+func (r *OHLCRepository) EnsureIndexes(ctx context.Context) error {
+	_, err := r.collection.Indexes().CreateOne(ctx, mongodb.IndexModel{
+		Keys: bson.D{
+			{Key: "symbol", Value: 1},
+			{Key: "resolution", Value: 1},
+			{Key: "openTime", Value: 1},
+		},
+		Options: options.Index().SetUnique(true),
+	})
+	return err
+}
+
 func (r *OHLCRepository) GetOHLC(
 	ctx context.Context,
 	symbol string,
@@ -78,9 +90,9 @@ func (r *OHLCRepository) SaveManyOHLC(ctx context.Context, candles []domain.OHLC
 	return err
 }
 
-// LatestOHLC returns the stored OHLC with the latest open time, and false when
+// GetLatestOHLC returns the stored OHLC with the latest open time, and false when
 // there is none.
-func (r *OHLCRepository) LatestOHLC(
+func (r *OHLCRepository) GetLatestOHLC(
 	ctx context.Context,
 	symbol string,
 	resolution lightspeed.Resolution,

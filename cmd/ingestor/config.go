@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"time"
 
 	"github.com/joho/godotenv"
 	"github.com/kelseyhightower/envconfig"
@@ -12,9 +13,15 @@ import (
 const envPrefix = "INGESTOR"
 
 type Config struct {
-	DNSE  DNSEConfig
-	Mongo MongoConfig
-	Redis RedisConfig
+	Symbols  []string `split_words:"true" required:"true"`
+	DNSE     DNSEConfig
+	Mongo    MongoConfig
+	Redis    RedisConfig
+	Backfill BackfillConfig
+}
+
+type BackfillConfig struct {
+	Lookback time.Duration `split_words:"true" default:"24h"`
 }
 
 type DNSEConfig struct {
@@ -23,7 +30,8 @@ type DNSEConfig struct {
 }
 
 type MongoConfig struct {
-	URI string `split_words:"true" required:"true"`
+	URI      string `split_words:"true" required:"true"`
+	Database string `split_words:"true" default:"engo"`
 }
 
 type RedisConfig struct {
@@ -47,10 +55,17 @@ func LoadConfig() (Config, error) {
 
 func (c Config) validate() error {
 	var errs []error
+	if len(c.Symbols) == 0 {
+		errs = append(errs, fmt.Errorf("%s_SYMBOLS must not be empty", envPrefix))
+	}
+	if c.Backfill.Lookback <= 0 {
+		errs = append(errs, fmt.Errorf("%s_BACKFILL_LOOKBACK must be positive", envPrefix))
+	}
 	for name, value := range map[string]string{
 		envPrefix + "_DNSE_API_KEY":    c.DNSE.APIKey,
 		envPrefix + "_DNSE_API_SECRET": c.DNSE.APISecret,
 		envPrefix + "_MONGO_URI":       c.Mongo.URI,
+		envPrefix + "_MONGO_DATABASE":  c.Mongo.Database,
 		envPrefix + "_REDIS_URL":       c.Redis.URL,
 	} {
 		if value == "" {

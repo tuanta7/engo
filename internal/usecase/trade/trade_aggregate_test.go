@@ -30,7 +30,7 @@ func (s *AggregateSuite) trade(offset time.Duration, price float64, qty int64) d
 	return domain.Trade{Symbol: "HPG", Price: price, Quantity: qty, Time: s.base.Add(offset)}
 }
 
-func (s *AggregateSuite) aggregate(offset time.Duration, price float64, qty int64) []OHLCUpdate {
+func (s *AggregateSuite) aggregate(offset time.Duration, price float64, qty int64) []LiveOHLC {
 	updates, err := s.uc.Aggregate(s.trade(offset, price, qty))
 	s.Require().NoError(err)
 	return updates

@@ -9,16 +9,15 @@ import (
 )
 
 const (
-	sendBufferSize = 256
+	bufferSize     = 256
 	writeTimeout   = 10 * time.Second
 	pingInterval   = 30 * time.Second
 	maxRequestSize = 4096
 )
 
-// stream is one WebSocket connection.
 type stream struct {
-	conn *ws.Conn
-	send chan []byte
+	conn   *ws.Conn
+	buffer chan []byte
 
 	// topics is guarded by the hub's mutex.
 	topics map[string]struct{}
@@ -32,7 +31,7 @@ type stream struct {
 func newClient(conn *ws.Conn) *stream {
 	return &stream{
 		conn:   conn,
-		send:   make(chan []byte, sendBufferSize),
+		buffer: make(chan []byte, bufferSize),
 		topics: make(map[string]struct{}),
 		done:   make(chan struct{}),
 	}
@@ -51,7 +50,7 @@ func (c *stream) stop(code ws.StatusCode, reason string) {
 // behind is disconnected, because it would otherwise miss updates silently.
 func (c *stream) enqueue(frame []byte) {
 	select {
-	case c.send <- frame:
+	case c.buffer <- frame:
 	default:
 		c.stop(ws.StatusPolicyViolation, "client too slow")
 	}
@@ -82,7 +81,7 @@ func (c *stream) writeLoop() {
 		select {
 		case <-c.done:
 			return
-		case frame := <-c.send:
+		case frame := <-c.buffer:
 			if err := c.withTimeout(func(ctx context.Context) error {
 				return c.conn.Write(ctx, ws.MessageText, frame)
 			}); err != nil {

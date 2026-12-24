@@ -9,17 +9,14 @@ import (
 	"github.com/tuanta7/engo/pkg/lightspeed"
 )
 
-// OHLCUpdate is an OHLC that changed. Closed is true when its period is over
-// and it will not change again.
-type OHLCUpdate struct {
+type LiveOHLC struct {
 	OHLC   domain.OHLC
 	Closed bool
 }
 
-// Aggregate adds t to the live OHLC of every resolution. For each resolution it
-// returns the OHLC that t closed, if t starts a new period, followed by the OHLC
-// t was added to. A trade older than the live period is ignored.
-func (u *UseCase) Aggregate(t domain.Trade) ([]OHLCUpdate, error) {
+// Aggregate adds t to the live OHLC of every resolution. For each resolution it returns
+// the OHLC that t closed, if t starts a new period, also include the OHLC t was added to.
+func (u *UseCase) Aggregate(t domain.Trade) ([]LiveOHLC, error) {
 	if err := validate(t); err != nil {
 		return nil, fmt.Errorf("aggregate trade: %w", err)
 	}
@@ -27,23 +24,23 @@ func (u *UseCase) Aggregate(t domain.Trade) ([]OHLCUpdate, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
-	updates := make([]OHLCUpdate, 0, len(u.resolutions))
+	liveCandles := make([]LiveOHLC, 0, len(u.resolutions))
 	for _, r := range u.resolutions {
 		key := ohlcKey{symbol: t.Symbol, resolution: r}
 		openTime := t.Time.UTC().Truncate(r.Duration())
 
-		current := u.live[key]
+		latest := u.live[key]
 		switch {
-		case current == nil:
-		case openTime.Before(current.OpenTime):
-			continue // late trade for a period that is already closed
-		case openTime.After(current.OpenTime):
-			updates = append(updates, OHLCUpdate{OHLC: *current, Closed: true})
-			current = nil
+		case latest == nil:
+		case openTime.Before(latest.OpenTime):
+			continue // a trade older than the live period is ignored.
+		case openTime.After(latest.OpenTime):
+			liveCandles = append(liveCandles, LiveOHLC{OHLC: *latest, Closed: true})
+			latest = nil
 		}
 
-		if current == nil {
-			current = &domain.OHLC{
+		if latest == nil {
+			latest = &domain.OHLC{
 				Symbol:     t.Symbol,
 				Resolution: string(r),
 				OpenTime:   openTime,
@@ -52,22 +49,21 @@ func (u *UseCase) Aggregate(t domain.Trade) ([]OHLCUpdate, error) {
 				High:       t.Price,
 				Low:        t.Price,
 			}
-			u.live[key] = current
+			u.live[key] = latest
 		}
 
-		current.High = max(current.High, t.Price)
-		current.Low = min(current.Low, t.Price)
-		current.Close = t.Price
-		current.Volume += t.Quantity
+		latest.High = max(latest.High, t.Price)
+		latest.Low = min(latest.Low, t.Price)
+		latest.Close = t.Price
+		latest.Volume += t.Quantity
 
-		updates = append(updates, OHLCUpdate{OHLC: *current})
+		liveCandles = append(liveCandles, LiveOHLC{OHLC: *latest})
 	}
-	return updates, nil
+	return liveCandles, nil
 }
 
-// CloseExpired closes and returns every live OHLC whose period ended at or
-// before now. Call it on a timer so that symbols without new trades still get
-// their OHLC closed.
+// CloseExpired closes and returns every live OHLC whose period ended at or before now.
+// Call it on a timer so that symbols without new trades still get their OHLC closed.
 func (u *UseCase) CloseExpired(now time.Time) []domain.OHLC {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -82,7 +78,6 @@ func (u *UseCase) CloseExpired(now time.Time) []domain.OHLC {
 	return closed
 }
 
-// Live returns the live OHLC for symbol and resolution, if there is one.
 func (u *UseCase) Live(symbol string, resolution lightspeed.Resolution) (domain.OHLC, bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()

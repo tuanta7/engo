@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/suite"
 )
@@ -16,6 +17,7 @@ func TestConfigSuite(t *testing.T) {
 }
 
 func (s *ConfigSuite) SetupTest() {
+	s.T().Setenv("INGESTOR_SYMBOLS", "HPG,FPT")
 	s.T().Setenv("INGESTOR_DNSE_API_KEY", "key")
 	s.T().Setenv("INGESTOR_DNSE_API_SECRET", "secret")
 	s.T().Setenv("INGESTOR_MONGO_URI", "mongodb://localhost:27017")
@@ -27,9 +29,11 @@ func (s *ConfigSuite) TestLoad() {
 	s.Require().NoError(err)
 
 	s.Equal(Config{
-		DNSE:  DNSEConfig{APIKey: "key", APISecret: "secret"},
-		Mongo: MongoConfig{URI: "mongodb://localhost:27017"},
-		Redis: RedisConfig{URL: "redis://localhost:6379/0"},
+		Symbols:  []string{"HPG", "FPT"},
+		DNSE:     DNSEConfig{APIKey: "key", APISecret: "secret"},
+		Mongo:    MongoConfig{URI: "mongodb://localhost:27017", Database: "engo"},
+		Redis:    RedisConfig{URL: "redis://localhost:6379/0"},
+		Backfill: BackfillConfig{Lookback: 24 * time.Hour},
 	}, cfg)
 }
 

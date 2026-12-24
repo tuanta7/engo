@@ -188,7 +188,7 @@ func (s *HubSuite) TestTopicLimit() {
 
 func (s *HubSuite) TestSlowClientIsStopped() {
 	c := newClient(nil)
-	for range sendBufferSize {
+	for range bufferSize {
 		c.enqueue([]byte("{}"))
 	}
 	s.Require().Never(func() bool { return isDone(c) }, 10*time.Millisecond, time.Millisecond,
