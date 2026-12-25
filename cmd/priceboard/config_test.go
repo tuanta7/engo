@@ -17,6 +17,9 @@ func TestConfigSuite(t *testing.T) {
 
 func (s *ConfigSuite) SetupTest() {
 	s.T().Setenv("PRICEBOARD_REDIS_URL", "redis://localhost:6379/0")
+	s.T().Setenv("PRICEBOARD_MONGO_URI", "mongodb://localhost:27017")
+	s.T().Setenv("PRICEBOARD_MONGO_DATABASE", "")
+	s.Require().NoError(os.Unsetenv("PRICEBOARD_MONGO_DATABASE"))
 	s.T().Setenv("PRICEBOARD_HTTP_ADDR", "")
 	s.Require().NoError(os.Unsetenv("PRICEBOARD_HTTP_ADDR"))
 	s.T().Setenv("PRICEBOARD_HTTP_ALLOWED_ORIGINS", "")
@@ -29,6 +32,7 @@ func (s *ConfigSuite) TestLoadDefaults() {
 
 	s.Equal(Config{
 		HTTP:  HTTPConfig{Addr: ":8080"},
+		Mongo: MongoConfig{URI: "mongodb://localhost:27017", Database: "engo"},
 		Redis: RedisConfig{URL: "redis://localhost:6379/0"},
 	}, cfg)
 }

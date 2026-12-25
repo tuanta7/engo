@@ -1,5 +1,5 @@
-// Command priceboard serves live OHLC to web clients over WebSocket. It
-// consumes the updates the ingestor publishes on Redis.
+// Command priceboard serves OHLC history from MongoDB over HTTP and live OHLC
+// over WebSocket. It consumes the updates the ingestor publishes on Redis.
 package main
 
 import (
@@ -12,13 +12,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tuanta7/engo/internal/handler/rest"
 	"github.com/tuanta7/engo/internal/handler/websocket"
 	redispubsub "github.com/tuanta7/engo/internal/pubsub/redis"
+	mongorepo "github.com/tuanta7/engo/internal/repository/mongo"
+	"github.com/tuanta7/engo/pkg/mongo"
+	"github.com/tuanta7/engo/pkg/otelx"
 	"github.com/tuanta7/engo/pkg/redis"
-	"go.uber.org/zap"
 )
 
-const shutdownTimeout = 10 * time.Second
+const (
+	ohlcCollection  = "ohlc"
+	shutdownTimeout = 10 * time.Second
+)
 
 func main() {
 	if err := run(); err != nil {
@@ -33,14 +39,20 @@ func run() error {
 		return err
 	}
 
-	logger, err := zap.NewProduction()
+	logger, err := otelx.NewLogger()
 	if err != nil {
-		return fmt.Errorf("create logger: %w", err)
+		return err
 	}
 	defer logger.Sync()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	mg, err := mongo.NewClient(ctx, cfg.Mongo.URI)
+	if err != nil {
+		return err
+	}
+	defer mg.Close(context.Background())
 
 	rd, err := redis.NewClient(ctx, cfg.Redis.URL)
 	if err != nil {
@@ -51,8 +63,13 @@ func run() error {
 	hub := websocket.NewHub(websocket.HubConfig{OriginPatterns: cfg.HTTP.AllowedOrigins}, logger)
 	subscriber := redispubsub.NewOHLCSubscriber(rd.Client, logger)
 
+	ohlcRepo := mongorepo.NewOHLCRepository(mg.Database(cfg.Mongo.Database).Collection(ohlcCollection))
+	ohlcHandler := rest.NewOHLCHandler(ohlcRepo, logger)
+
 	mux := http.NewServeMux()
 	mux.Handle("GET /ws", hub)
+	mux.HandleFunc("GET /api/symbols", ohlcHandler.ListSymbols)
+	mux.HandleFunc("GET /api/ohlc", ohlcHandler.GetHistory)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -69,7 +86,7 @@ func run() error {
 		}
 	}()
 	go func() {
-		logger.Info("listening", zap.String("addr", cfg.HTTP.Addr))
+		logger.Info("listening", otelx.String("addr", cfg.HTTP.Addr))
 		if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 			errc <- fmt.Errorf("http server: %w", err)
 		}
@@ -79,7 +96,7 @@ func run() error {
 	case <-ctx.Done():
 		logger.Info("shutting down")
 	case err = <-errc:
-		logger.Error("stopping", zap.Error(err))
+		logger.Error("stopping", otelx.Error(err))
 	}
 	stop()
 
@@ -88,7 +105,7 @@ func run() error {
 	// Shutdown does not wait for WebSocket connections, so the hub closes
 	// them itself.
 	if serr := server.Shutdown(shutdownCtx); serr != nil {
-		logger.Warn("http shutdown", zap.Error(serr))
+		logger.Warn("http shutdown", otelx.Error(serr))
 	}
 	hub.Close()
 	return err

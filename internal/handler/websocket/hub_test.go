@@ -11,6 +11,7 @@ import (
 	ws "github.com/coder/websocket"
 	"github.com/stretchr/testify/suite"
 	"github.com/tuanta7/engo/internal/domain"
+	"github.com/tuanta7/engo/pkg/otelx"
 )
 
 type received struct {
@@ -34,7 +35,7 @@ func TestHubSuite(t *testing.T) {
 }
 
 func (s *HubSuite) SetupTest() {
-	s.hub = NewHub(HubConfig{}, nil)
+	s.hub = NewHub(HubConfig{}, otelx.NewNopLogger())
 	s.server = httptest.NewServer(s.hub)
 	s.start = time.Date(2026, 12, 16, 2, 0, 0, 0, time.UTC)
 }

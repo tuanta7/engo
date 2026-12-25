@@ -9,6 +9,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/suite"
 	"github.com/tuanta7/engo/internal/domain"
+	"github.com/tuanta7/engo/pkg/otelx"
 )
 
 type update struct {
@@ -35,7 +36,7 @@ func (s *OHLCSubscriberSuite) SetupTest() {
 	s.now = time.Date(2026, 12, 16, 2, 0, 30, 0, time.UTC)
 	s.publisher = NewOHLCPublisher(s.client)
 	s.publisher.now = func() time.Time { return s.now }
-	s.subscriber = NewOHLCSubscriber(s.client, nil)
+	s.subscriber = NewOHLCSubscriber(s.client, otelx.NewNopLogger())
 }
 
 func (s *OHLCSubscriberSuite) TearDownTest() {

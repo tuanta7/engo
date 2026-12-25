@@ -12,7 +12,7 @@ import (
 
 	ws "github.com/coder/websocket"
 	"github.com/tuanta7/engo/internal/domain"
-	"go.uber.org/zap"
+	"github.com/tuanta7/engo/pkg/otelx"
 )
 
 const maxTopicsPerClient = 200
@@ -25,7 +25,7 @@ type HubConfig struct {
 
 type Hub struct {
 	cfg    HubConfig
-	logger *zap.Logger
+	logger *otelx.Logger
 
 	ctx    context.Context // cancelled by Close
 	cancel context.CancelFunc
@@ -41,10 +41,7 @@ type latestOHLC struct {
 	frame []byte
 }
 
-func NewHub(cfg HubConfig, logger *zap.Logger) *Hub {
-	if logger == nil {
-		logger = zap.NewNop()
-	}
+func NewHub(cfg HubConfig, logger *otelx.Logger) *Hub {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Hub{
 		cfg:    cfg,
@@ -64,7 +61,7 @@ func (h *Hub) PublishOHLC(o domain.OHLC, closed bool) {
 	data := ohlcData{OHLC: o, Closed: closed}
 	frame, err := json.Marshal(response{Type: typeOHLC, Topic: topic, Data: data})
 	if err != nil {
-		h.logger.Error("encode OHLC", zap.String("topic", topic), zap.Error(err))
+		h.logger.Error("encode OHLC", otelx.String("topic", topic), otelx.Error(err))
 		return
 	}
 
@@ -88,7 +85,7 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	conn, err := ws.Accept(w, r, &ws.AcceptOptions{OriginPatterns: h.cfg.OriginPatterns})
 	if err != nil {
-		h.logger.Debug("reject WebSocket", zap.String("remote", r.RemoteAddr), zap.Error(err))
+		h.logger.Debug("reject WebSocket", otelx.String("remote", r.RemoteAddr), otelx.Error(err))
 		return // Accept has written the HTTP error
 	}
 
@@ -235,7 +232,7 @@ func (h *Hub) sendError(c *stream, message string) {
 func (h *Hub) queue(c *stream, resp response) {
 	frame, err := json.Marshal(resp)
 	if err != nil {
-		h.logger.Error("encode response", zap.String("type", resp.Type), zap.Error(err))
+		h.logger.Error("encode response", otelx.String("type", resp.Type), otelx.Error(err))
 		return
 	}
 	c.enqueue(frame)

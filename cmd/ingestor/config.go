@@ -13,15 +13,15 @@ import (
 const envPrefix = "INGESTOR"
 
 type Config struct {
-	Symbols  []string `split_words:"true" required:"true"`
 	DNSE     DNSEConfig
 	Mongo    MongoConfig
 	Redis    RedisConfig
 	Backfill BackfillConfig
+	Symbols  []string `split_words:"true" required:"true"`
 }
 
 type BackfillConfig struct {
-	Lookback time.Duration `split_words:"true" default:"24h"`
+	Lookback time.Duration `split_words:"true" default:"72h"`
 }
 
 type DNSEConfig struct {

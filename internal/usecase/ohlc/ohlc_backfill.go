@@ -46,7 +46,7 @@ func (u *UseCase) Backfill(ctx context.Context, br BackfillRequest) error {
 	from := br.Now.Add(-br.Lookback)
 	for _, symbol := range br.Symbols {
 		for _, r := range br.Resolutions {
-			err := u.backfillOne(ctx, symbol, r, from, br.Now)
+			err := u.backfill(ctx, symbol, r, from, br.Now)
 			if ctx.Err() != nil {
 				return fmt.Errorf("backfill: %w", ctx.Err())
 			}
@@ -61,7 +61,7 @@ func (u *UseCase) Backfill(ctx context.Context, br BackfillRequest) error {
 
 const candlesPerRequest = 1000
 
-func (u *UseCase) backfillOne(
+func (u *UseCase) backfill(
 	ctx context.Context,
 	symbol string,
 	resolution lightspeed.Resolution,
@@ -83,6 +83,7 @@ func (u *UseCase) backfillOne(
 
 		result, err := u.source.GetOHLC(ctx, rest.GetOHLCParams{
 			Symbol:     symbol,
+			MarketType: lightspeed.MarketTypeStock,
 			Resolution: resolution,
 			From:       start,
 			To:         end,
@@ -91,7 +92,7 @@ func (u *UseCase) backfillOne(
 			return fmt.Errorf("fetch %s to %s: %w", start.Format(time.RFC3339), end.Format(time.RFC3339), err)
 		}
 
-		candles, err := closedInWindow(result.OHLC, start, end, to)
+		candles, err := filterAndConvert(result.OHLC, start, end, to)
 		if err != nil {
 			return err
 		} else if len(candles) == 0 {
@@ -105,40 +106,39 @@ func (u *UseCase) backfillOne(
 	return nil
 }
 
-// closedInWindow converts the OHLC that open in [start, end) and closed by now to domain model.
-func closedInWindow(in []lightspeed.OHLC, start, end, now time.Time) ([]domain.OHLC, error) {
+// filterAndConvert does two things:
+//  1. filter: keep only the OHLC that open in [start, end) and are closed by now.
+//  2. convert: map them to the domain model, failing on any that does not open at the start of a period.
+func filterAndConvert(in []lightspeed.OHLC, start, end, now time.Time) ([]domain.OHLC, error) {
 	out := make([]domain.OHLC, 0, len(in))
 	for _, ohlc := range in {
-		c := toDomain(ohlc)
-		if c.OpenTime.Before(start) || !c.OpenTime.Before(end) || c.CloseTime.After(now) {
+		o := domain.OHLC{
+			Symbol:     ohlc.Symbol,
+			Resolution: string(ohlc.Resolution),
+			OpenTime:   ohlc.OpenTime(),
+			CloseTime:  ohlc.CloseTime(),
+			Open:       ohlc.Open,
+			High:       ohlc.High,
+			Low:        ohlc.Low,
+			Close:      ohlc.Close,
+			Volume:     int64(ohlc.Volume),
+		}
+
+		if o.OpenTime.Before(start) || !o.OpenTime.Before(end) || o.CloseTime.After(now) {
 			continue
 		}
 
 		d := ohlc.Resolution.Duration()
-		if d <= time.Hour && !c.OpenTime.Equal(c.OpenTime.Truncate(d)) {
+		if d <= time.Hour && !o.OpenTime.Equal(o.OpenTime.Truncate(d)) {
 			return nil, fmt.Errorf(
-				"DNSE OHLC opening at %s is not aligned to %s periods",
-				c.OpenTime.Format(time.RFC3339),
+				"DNSE OHLC opening at %s is not at the start of a %s period",
+				o.OpenTime.Format(time.RFC3339),
 				ohlc.Resolution,
 			)
 		}
 
-		out = append(out, c)
+		out = append(out, o)
 	}
 
 	return out, nil
-}
-
-func toDomain(o lightspeed.OHLC) domain.OHLC {
-	return domain.OHLC{
-		Symbol:     o.Symbol,
-		Resolution: string(o.Resolution),
-		OpenTime:   o.OpenTime(),
-		CloseTime:  o.CloseTime(),
-		Open:       o.Open,
-		High:       o.High,
-		Low:        o.Low,
-		Close:      o.Close,
-		Volume:     int64(o.Volume),
-	}
 }

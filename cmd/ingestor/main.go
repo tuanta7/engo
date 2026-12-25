@@ -13,20 +13,9 @@ import (
 	"github.com/tuanta7/engo/pkg/lightspeed"
 	"github.com/tuanta7/engo/pkg/lightspeed/rest"
 	"github.com/tuanta7/engo/pkg/mongo"
+	"github.com/tuanta7/engo/pkg/otelx"
 	"github.com/tuanta7/engo/pkg/redis"
-	"go.uber.org/zap"
 )
-
-const ohlcCollection = "ohlc"
-
-var backfillResolutions = []lightspeed.Resolution{
-	lightspeed.Resolution1Minute,
-	lightspeed.Resolution3Minutes,
-	lightspeed.Resolution5Minutes,
-	lightspeed.Resolution15Minutes,
-	lightspeed.Resolution30Minutes,
-	lightspeed.Resolution1Hour,
-}
 
 func main() {
 	if err := run(); err != nil {
@@ -41,9 +30,9 @@ func run() error {
 		return err
 	}
 
-	logger, err := zap.NewProduction()
+	logger, err := otelx.NewLogger()
 	if err != nil {
-		return fmt.Errorf("create logger: %w", err)
+		return err
 	}
 	defer logger.Sync()
 
@@ -67,16 +56,17 @@ func run() error {
 		return err
 	}
 
-	ohlcRepo := mongorepo.NewOHLCRepository(mg.Database(cfg.Mongo.Database).Collection(ohlcCollection))
+	ohlcRepo := mongorepo.NewOHLCRepository(mg.Database(cfg.Mongo.Database).Collection("ohlc"))
 	if err := ohlcRepo.EnsureIndexes(ctx); err != nil {
 		return fmt.Errorf("ensure OHLC indexes: %w", err)
 	}
+
 	ohlcUseCase := ohlc.NewUseCase(ohlcRepo, dnse)
 
-	logger.Info("backfill started", zap.Strings("symbols", cfg.Symbols))
+	logger.Info("backfill started", otelx.Strings("symbols", cfg.Symbols))
 	if err := ohlcUseCase.Backfill(ctx, ohlc.BackfillRequest{
 		Symbols:     cfg.Symbols,
-		Resolutions: backfillResolutions,
+		Resolutions: []lightspeed.Resolution{lightspeed.Resolution1Minute},
 		Now:         time.Now(),
 		Lookback:    cfg.Backfill.Lookback,
 	}); err != nil {

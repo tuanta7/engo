@@ -8,7 +8,7 @@ import (
 
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/tuanta7/engo/internal/domain"
-	"go.uber.org/zap"
+	"github.com/tuanta7/engo/pkg/otelx"
 )
 
 // subscriberBufferSize is how many messages go-redis buffers while the
@@ -20,14 +20,10 @@ type OHLCHandler func(o domain.OHLC, closed bool)
 
 type OHLCSubscriber struct {
 	client *goredis.Client
-	logger *zap.Logger
+	logger *otelx.Logger
 }
 
-func NewOHLCSubscriber(client *goredis.Client, logger *zap.Logger) *OHLCSubscriber {
-	if logger == nil {
-		logger = zap.NewNop()
-	}
-
+func NewOHLCSubscriber(client *goredis.Client, logger *otelx.Logger) *OHLCSubscriber {
 	return &OHLCSubscriber{
 		client: client,
 		logger: logger,
@@ -49,14 +45,14 @@ func (s *OHLCSubscriber) Run(ctx context.Context, handle OHLCHandler) error {
 	}
 	messages := ps.Channel(goredis.WithChannelSize(subscriberBufferSize))
 
-	snapshots, err := liveOHLC(ctx, s.client)
+	snapshots, err := s.LiveOHLC(ctx)
 	if err != nil {
 		return err
 	}
 	for _, o := range snapshots {
 		handle(o, false)
 	}
-	s.logger.Info("subscribed to OHLC updates", zap.Int("snapshots", len(snapshots)))
+	s.logger.Info("subscribed to OHLC updates", otelx.Int("snapshots", len(snapshots)))
 
 	for {
 		select {
@@ -68,10 +64,14 @@ func (s *OHLCSubscriber) Run(ctx context.Context, handle OHLCHandler) error {
 			}
 			var msg OHLCMessage
 			if err := json.Unmarshal([]byte(m.Payload), &msg); err != nil {
-				s.logger.Warn("skip malformed OHLC message", zap.String("channel", m.Channel), zap.Error(err))
+				s.logger.Warn("skip malformed OHLC message", otelx.String("channel", m.Channel), otelx.Error(err))
 				continue
 			}
 			handle(msg.OHLC, msg.Closed)
 		}
 	}
+}
+
+func (s *OHLCSubscriber) LiveOHLC(ctx context.Context) ([]domain.OHLC, error) {
+	return liveOHLC(ctx, s.client)
 }

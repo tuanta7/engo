@@ -10,7 +10,6 @@ import (
 
 var errCiphertextTooShort = errors.New("AES-GCM ciphertext is too short")
 
-// Cipher encrypts and authenticates data with AES-GCM.
 type Cipher struct {
 	aead cipher.AEAD
 }

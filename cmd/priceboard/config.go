@@ -13,14 +13,18 @@ const envPrefix = "PRICEBOARD"
 
 type Config struct {
 	HTTP  HTTPConfig
+	Mongo MongoConfig
 	Redis RedisConfig
 }
 
 type HTTPConfig struct {
-	Addr string `split_words:"true" default:":8080"`
-	// AllowedOrigins lists the browser origins, besides the server's own host,
-	// that may open a WebSocket, comma separated: localhost:3000,*.example.com
+	Addr           string   `split_words:"true" default:":8080"`
 	AllowedOrigins []string `split_words:"true"`
+}
+
+type MongoConfig struct {
+	URI      string `split_words:"true" required:"true"`
+	Database string `split_words:"true" default:"engo"`
 }
 
 type RedisConfig struct {
@@ -45,8 +49,10 @@ func LoadConfig() (Config, error) {
 func (c Config) validate() error {
 	var errs []error
 	for name, value := range map[string]string{
-		envPrefix + "_HTTP_ADDR": c.HTTP.Addr,
-		envPrefix + "_REDIS_URL": c.Redis.URL,
+		envPrefix + "_HTTP_ADDR":      c.HTTP.Addr,
+		envPrefix + "_MONGO_URI":      c.Mongo.URI,
+		envPrefix + "_MONGO_DATABASE": c.Mongo.Database,
+		envPrefix + "_REDIS_URL":      c.Redis.URL,
 	} {
 		if value == "" {
 			errs = append(errs, fmt.Errorf("%s must not be empty", name))

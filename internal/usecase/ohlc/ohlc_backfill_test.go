@@ -217,7 +217,7 @@ func (s *BackfillSuite) TestMisalignedDataFailsTheSeries() {
 	err := s.uc.Backfill(s.ctx, s.request(time.Hour, "HPG"))
 
 	s.ErrorContains(err, "backfill HPG 5")
-	s.ErrorContains(err, "not aligned")
+	s.ErrorContains(err, "not at the start of a")
 	s.Empty(s.repo.list("HPG", "5"))
 }
 
