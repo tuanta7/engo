@@ -1,3 +1,0 @@
-# Priceboard
-
-## WebSocket Hub
