@@ -15,6 +15,8 @@ var (
 	String  = zap.String
 	Strings = zap.Strings
 	Int     = zap.Int
+	Int64   = zap.Int64
+	Bool    = zap.Bool
 	Error   = zap.Error
 )
 

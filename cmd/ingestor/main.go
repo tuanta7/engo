@@ -1,17 +1,16 @@
+// Command ingestor turns DNSE's trade stream into OHLC, stores it in MongoDB
+// and publishes every update on Redis.
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	mongorepo "github.com/tuanta7/engo/internal/repository/mongo"
-	"github.com/tuanta7/engo/internal/usecase/ohlc"
-	"github.com/tuanta7/engo/pkg/lightspeed"
-	"github.com/tuanta7/engo/pkg/lightspeed/rest"
 	"github.com/tuanta7/engo/pkg/mongo"
 	"github.com/tuanta7/engo/pkg/otelx"
 	"github.com/tuanta7/engo/pkg/redis"
@@ -51,27 +50,17 @@ func run() error {
 	}
 	defer rd.Close()
 
-	dnse, err := rest.NewClient(rest.WithCredentials(cfg.DNSE.APIKey, cfg.DNSE.APISecret))
-	if err != nil {
-		return err
+	ingestor := &ingestor{
+		cfg:      cfg,
+		database: mg.Database(cfg.Mongo.Database),
+		redis:    rd.Client,
+		logger:   logger,
+		now:      time.Now,
 	}
-
-	ohlcRepo := mongorepo.NewOHLCRepository(mg.Database(cfg.Mongo.Database).Collection("ohlc"))
-	if err := ohlcRepo.EnsureIndexes(ctx); err != nil {
-		return fmt.Errorf("ensure OHLC indexes: %w", err)
+	err = ingestor.run(ctx)
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		logger.Info("stopped")
+		return nil
 	}
-
-	ohlcUseCase := ohlc.NewUseCase(ohlcRepo, dnse)
-
-	logger.Info("backfill started", otelx.Strings("symbols", cfg.Symbols))
-	if err := ohlcUseCase.Backfill(ctx, ohlc.BackfillRequest{
-		Symbols:     cfg.Symbols,
-		Resolutions: []lightspeed.Resolution{lightspeed.Resolution1Minute},
-		Now:         time.Now(),
-		Lookback:    cfg.Backfill.Lookback,
-	}); err != nil {
-		return err
-	}
-	logger.Info("backfill finished")
-	return nil
+	return err
 }

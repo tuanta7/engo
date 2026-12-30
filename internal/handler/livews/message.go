@@ -1,4 +1,4 @@
-package websocket
+package livews
 
 import (
 	"fmt"
@@ -16,12 +16,14 @@ import (
 // Server → client:
 //
 //	{"type":"subscribed","topics":["ohlc.1.HPG"]}
-//	{"type":"ohlc","topic":"ohlc.1.HPG","data":{...OHLC...,"closed":false}}
+//	{"type":"ohlc","topic":"ohlc.1.HPG","data":{...OHLC...,"state":"live"}}
+//	{"type":"resync"}
 //	{"type":"unsubscribed","topics":["ohlc.1.HPG"]}
 //	{"type":"error","message":"..."}
 //
 // After "subscribed", the latest OHLC of each topic is sent right away if
-// the hub has one, then every update.
+// the hub has one, then every update. "resync" means updates may have been
+// lost and the client must load the history again.
 const (
 	actionSubscribe   = "subscribe"
 	actionUnsubscribe = "unsubscribe"
@@ -29,6 +31,7 @@ const (
 	typeOHLC         = "ohlc"
 	typeSubscribed   = "subscribed"
 	typeUnsubscribed = "unsubscribed"
+	typeResync       = "resync"
 	typeError        = "error"
 
 	ohlcTopicPrefix = "ohlc."
@@ -46,11 +49,6 @@ type response struct {
 	Topics  []string `json:"topics,omitempty"`
 	Data    any      `json:"data,omitempty"`
 	Message string   `json:"message,omitempty"`
-}
-
-type ohlcData struct {
-	domain.OHLC
-	Closed bool `json:"closed"`
 }
 
 // OHLCTopic returns the topic clients subscribe to for one symbol and
@@ -89,16 +87,23 @@ func validSymbol(s string) bool {
 	return true
 }
 
-// supersedes reports whether next should replace cur as the latest OHLC of a
-// topic: a later period wins, then more volume, then closed over live. An
-// identical message is a duplicate, for example a snapshot replayed after the
-// update it was taken from.
-func supersedes(next, cur ohlcData) bool {
-	if !next.OpenTime.Equal(cur.OpenTime) {
-		return next.OpenTime.After(cur.OpenTime)
+// supersedes reports whether next should replace current as the latest update of
+// a topic. A replayed snapshot can be older than what was already sent.
+func supersedes(next, current domain.OHLCUpdate) bool {
+	switch {
+	case !next.OpenTime.Equal(current.OpenTime):
+		return next.OpenTime.After(current.OpenTime)
+	case next.State != current.State:
+		return next.State == domain.OHLCCorrected || current.State == domain.OHLCLive
+	case next.State == domain.OHLCCorrected:
+		return true
+	default:
+		return next.Volume >= current.Volume && !next.SameValues(current.OHLC)
 	}
-	if next.Volume != cur.Volume {
-		return next.Volume > cur.Volume
-	}
-	return next.Closed && !cur.Closed
+}
+
+// completesOlderPeriod reports whether next is the final OHLC of a period
+// before current's. Clients still need it, but it is not the latest.
+func completesOlderPeriod(next, current domain.OHLCUpdate) bool {
+	return next.State != domain.OHLCLive && next.OpenTime.Before(current.OpenTime)
 }

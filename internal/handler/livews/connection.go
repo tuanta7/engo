@@ -1,4 +1,4 @@
-package websocket
+package livews
 
 import (
 	"context"
@@ -15,7 +15,7 @@ const (
 	maxRequestSize = 4096
 )
 
-type stream struct {
+type connection struct {
 	conn   *ws.Conn
 	buffer chan []byte
 
@@ -28,8 +28,8 @@ type stream struct {
 	reason   string
 }
 
-func newClient(conn *ws.Conn) *stream {
-	return &stream{
+func newConnection(conn *ws.Conn) *connection {
+	return &connection{
 		conn:   conn,
 		buffer: make(chan []byte, bufferSize),
 		topics: make(map[string]struct{}),
@@ -39,7 +39,7 @@ func newClient(conn *ws.Conn) *stream {
 
 // stop asks the connection to close with code and reason. Only the first call
 // counts. The close itself happens in Hub.ServeHTTP.
-func (c *stream) stop(code ws.StatusCode, reason string) {
+func (c *connection) stop(code ws.StatusCode, reason string) {
 	c.stopOnce.Do(func() {
 		c.code, c.reason = code, reason
 		close(c.done)
@@ -48,7 +48,7 @@ func (c *stream) stop(code ws.StatusCode, reason string) {
 
 // enqueue queues frame without blocking. A client that falls a whole buffer
 // behind is disconnected, because it would otherwise miss updates silently.
-func (c *stream) enqueue(frame []byte) {
+func (c *connection) enqueue(frame []byte) {
 	select {
 	case c.buffer <- frame:
 	default:
@@ -59,7 +59,7 @@ func (c *stream) enqueue(frame []byte) {
 // readLoop passes each request to handle until the connection fails or is
 // closed. It must not use a cancellable context: coder/websocket drops the
 // connection without a close frame when the context of a Read is cancelled.
-func (c *stream) readLoop(handle func(data []byte)) {
+func (c *connection) readLoop(handle func(data []byte)) {
 	c.conn.SetReadLimit(maxRequestSize)
 	for {
 		_, data, err := c.conn.Read(context.Background())
@@ -71,9 +71,7 @@ func (c *stream) readLoop(handle func(data []byte)) {
 	}
 }
 
-// writeLoop writes and sends frames,
-// frames are queued so a slow connection never blocks the hub.
-func (c *stream) writeLoop() {
+func (c *connection) writeLoop() {
 	ticker := time.NewTicker(pingInterval)
 	defer ticker.Stop()
 
@@ -97,7 +95,7 @@ func (c *stream) writeLoop() {
 	}
 }
 
-func (c *stream) withTimeout(fn func(ctx context.Context) error) error {
+func (c *connection) withTimeout(fn func(ctx context.Context) error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 	defer cancel()
 	return fn(ctx)

@@ -1,4 +1,4 @@
-package websocket
+package livews
 
 import (
 	"context"
@@ -15,11 +15,11 @@ import (
 )
 
 type received struct {
-	Type    string   `json:"type"`
-	Topic   string   `json:"topic"`
-	Topics  []string `json:"topics"`
-	Data    ohlcData `json:"data"`
-	Message string   `json:"message"`
+	Type    string            `json:"type"`
+	Topic   string            `json:"topic"`
+	Topics  []string          `json:"topics"`
+	Data    domain.OHLCUpdate `json:"data"`
+	Message string            `json:"message"`
 }
 
 type HubSuite struct {
@@ -50,15 +50,18 @@ func (s *HubSuite) TearDownTest() {
 	s.server.Close()
 }
 
-func (s *HubSuite) ohlc(symbol string, minute int, volume int64) domain.OHLC {
+func (s *HubSuite) update(symbol string, minute int, volume int64, state domain.OHLCState) domain.OHLCUpdate {
 	openTime := s.start.Add(time.Duration(minute) * time.Minute)
-	return domain.OHLC{
-		Symbol:     symbol,
-		Resolution: "1",
-		OpenTime:   openTime,
-		CloseTime:  openTime.Add(time.Minute),
-		Close:      24.5,
-		Volume:     volume,
+	return domain.OHLCUpdate{
+		OHLC: domain.OHLC{
+			Symbol:     symbol,
+			Resolution: "1",
+			OpenTime:   openTime,
+			CloseTime:  openTime.Add(time.Minute),
+			Close:      24.5,
+			Volume:     volume,
+		},
+		State: state,
 	}
 }
 
@@ -97,7 +100,7 @@ func (s *HubSuite) subscribe(conn *ws.Conn, topics ...string) {
 }
 
 func (s *HubSuite) TestSubscribeReplaysLatest() {
-	s.hub.PublishOHLC(s.ohlc("HPG", 0, 100), false)
+	s.hub.PublishOHLC(s.update("HPG", 0, 100, domain.OHLCLive))
 	conn := s.dial()
 
 	s.subscribe(conn, "ohlc.1.hpg")
@@ -106,7 +109,7 @@ func (s *HubSuite) TestSubscribeReplaysLatest() {
 	s.Equal(typeOHLC, msg.Type)
 	s.Equal("ohlc.1.HPG", msg.Topic)
 	s.Equal(int64(100), msg.Data.Volume)
-	s.False(msg.Data.Closed)
+	s.Equal(domain.OHLCLive, msg.Data.State)
 }
 
 func (s *HubSuite) TestFansOutOnlyToSubscribers() {
@@ -114,8 +117,8 @@ func (s *HubSuite) TestFansOutOnlyToSubscribers() {
 	s.subscribe(hpg, "ohlc.1.HPG")
 	s.subscribe(vnm, "ohlc.1.VNM")
 
-	s.hub.PublishOHLC(s.ohlc("VNM", 0, 50), false)
-	s.hub.PublishOHLC(s.ohlc("HPG", 0, 100), false)
+	s.hub.PublishOHLC(s.update("VNM", 0, 50, domain.OHLCLive))
+	s.hub.PublishOHLC(s.update("HPG", 0, 100, domain.OHLCLive))
 
 	s.Equal("ohlc.1.HPG", s.read(hpg).Topic, "HPG must not receive VNM")
 	s.Equal("ohlc.1.VNM", s.read(vnm).Topic)
@@ -125,19 +128,46 @@ func (s *HubSuite) TestDropsStaleUpdates() {
 	conn := s.dial()
 	s.subscribe(conn, "ohlc.1.HPG")
 
-	s.hub.PublishOHLC(s.ohlc("HPG", 1, 300), false)
-	s.hub.PublishOHLC(s.ohlc("HPG", 0, 900), true)  // older period
-	s.hub.PublishOHLC(s.ohlc("HPG", 1, 200), false) // less volume
-	s.hub.PublishOHLC(s.ohlc("HPG", 1, 300), false) // duplicate
-	s.hub.PublishOHLC(s.ohlc("HPG", 1, 300), true)  // same bar, now closed
+	s.hub.PublishOHLC(s.update("HPG", 1, 300, domain.OHLCLive))
+	s.hub.PublishOHLC(s.update("HPG", 0, 900, domain.OHLCLive)) // older period
+	s.hub.PublishOHLC(s.update("HPG", 1, 200, domain.OHLCLive)) // less volume
+	s.hub.PublishOHLC(s.update("HPG", 1, 300, domain.OHLCLive)) // duplicate
+	s.hub.PublishOHLC(s.update("HPG", 1, 300, domain.OHLCClosed))
+	s.hub.PublishOHLC(s.update("HPG", 1, 400, domain.OHLCLive)) // already closed
+	s.hub.PublishOHLC(s.update("HPG", 1, 250, domain.OHLCCorrected))
 
-	first := s.read(conn)
-	s.Equal(int64(300), first.Data.Volume)
-	s.False(first.Data.Closed)
+	s.Equal(s.update("HPG", 1, 300, domain.OHLCLive), s.read(conn).Data)
+	s.Equal(s.update("HPG", 1, 300, domain.OHLCClosed), s.read(conn).Data)
+	s.Equal(s.update("HPG", 1, 250, domain.OHLCCorrected), s.read(conn).Data)
+}
 
-	second := s.read(conn)
-	s.Equal(int64(300), second.Data.Volume)
-	s.True(second.Data.Closed)
+func (s *HubSuite) TestOlderPeriodIsForwardedButNotLatest() {
+	for _, state := range []domain.OHLCState{domain.OHLCClosed, domain.OHLCCorrected} {
+		s.Run(string(state), func() {
+			conn := s.dial()
+			s.hub.PublishOHLC(s.update("HPG", 5, 300, domain.OHLCLive))
+			s.subscribe(conn, "ohlc.1.HPG")
+			s.Equal(domain.OHLCLive, s.read(conn).Data.State)
+
+			s.hub.PublishOHLC(s.update("HPG", 2, 900, state))
+			s.Equal(s.update("HPG", 2, 900, state), s.read(conn).Data)
+
+			late := s.dial()
+			s.subscribe(late, "ohlc.1.HPG")
+			s.Equal(s.update("HPG", 5, 300, domain.OHLCLive), s.read(late).Data)
+		})
+	}
+}
+
+func (s *HubSuite) TestResyncReachesEveryConnection() {
+	first, second := s.dial(), s.dial()
+	s.subscribe(first, "ohlc.1.HPG")
+	s.subscribe(second, "ohlc.1.VNM")
+
+	s.hub.Resync()
+
+	s.Equal(typeResync, s.read(first).Type)
+	s.Equal(typeResync, s.read(second).Type)
 }
 
 func (s *HubSuite) TestUnsubscribe() {
@@ -147,8 +177,8 @@ func (s *HubSuite) TestUnsubscribe() {
 	s.send(conn, `{"action":"unsubscribe","topics":["ohlc.1.HPG"]}`)
 	s.Equal(typeUnsubscribed, s.read(conn).Type)
 
-	s.hub.PublishOHLC(s.ohlc("HPG", 0, 100), false)
-	s.hub.PublishOHLC(s.ohlc("VNM", 0, 50), false)
+	s.hub.PublishOHLC(s.update("HPG", 0, 100, domain.OHLCLive))
+	s.hub.PublishOHLC(s.update("VNM", 0, 50, domain.OHLCLive))
 	s.Equal("ohlc.1.VNM", s.read(conn).Topic)
 }
 
@@ -176,7 +206,7 @@ func (s *HubSuite) TestInvalidRequests() {
 
 func (s *HubSuite) TestTopicLimit() {
 	conn := s.dial()
-	topics := make([]string, maxTopicsPerClient+1)
+	topics := make([]string, maxTopicsPerConnection+1)
 	for i := range topics {
 		topics[i] = OHLCTopic("1", "S"+strings.Repeat("A", i%10)+string(rune('A'+i/10%26))+string(rune('A'+i/260)))
 	}
@@ -188,7 +218,7 @@ func (s *HubSuite) TestTopicLimit() {
 }
 
 func (s *HubSuite) TestSlowClientIsStopped() {
-	c := newClient(nil)
+	c := newConnection(nil)
 	for range bufferSize {
 		c.enqueue([]byte("{}"))
 	}
@@ -202,7 +232,7 @@ func (s *HubSuite) TestSlowClientIsStopped() {
 	s.Equal("client too slow", c.reason)
 }
 
-func isDone(c *stream) bool {
+func isDone(c *connection) bool {
 	select {
 	case <-c.done:
 		return true

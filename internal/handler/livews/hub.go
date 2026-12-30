@@ -1,7 +1,7 @@
-// Package websocket serves live market data to priceboard clients. Clients
+// Package livews serves live market data to priceboard clients. Clients
 // subscribe to topics, and the hub fans out every update it is given and
 // replays the latest one to new subscribers.
-package websocket
+package livews
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 	"github.com/tuanta7/engo/pkg/otelx"
 )
 
-const maxTopicsPerClient = 200
+const maxTopicsPerConnection = 200
 
 type HubConfig struct {
 	// OriginPatterns lists the browser origins allowed to connect besides the
@@ -31,35 +31,35 @@ type Hub struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup // connections being served
 
-	mu     sync.Mutex
-	topics map[string]map[*stream]struct{}
-	latest map[string]latestOHLC
+	mu          sync.Mutex
+	connections map[*connection]struct{}
+	topics      map[string]map[*connection]struct{}
+	latest      map[string]latestOHLC
 }
 
 type latestOHLC struct {
-	data  ohlcData
-	frame []byte
+	update domain.OHLCUpdate
+	frame  []byte
 }
 
 func NewHub(cfg HubConfig, logger *otelx.Logger) *Hub {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Hub{
-		cfg:    cfg,
-		logger: logger,
-		ctx:    ctx,
-		cancel: cancel,
-		topics: make(map[string]map[*stream]struct{}),
-		latest: make(map[string]latestOHLC),
+		cfg:         cfg,
+		logger:      logger,
+		ctx:         ctx,
+		cancel:      cancel,
+		connections: make(map[*connection]struct{}),
+		topics:      make(map[string]map[*connection]struct{}),
+		latest:      make(map[string]latestOHLC),
 	}
 }
 
-// PublishOHLC records o as the latest OHLC of its topic and sends it to the
-// topic's subscribers. An update older than the one already recorded is
-// dropped, so replayed snapshots and live updates can arrive in any order.
-func (h *Hub) PublishOHLC(o domain.OHLC, closed bool) {
-	topic := OHLCTopic(o.Resolution, o.Symbol)
-	data := ohlcData{OHLC: o, Closed: closed}
-	frame, err := json.Marshal(response{Type: typeOHLC, Topic: topic, Data: data})
+// PublishOHLC sends update to its topic's subscribers and records it as the
+// latest, unless something newer is already recorded.
+func (h *Hub) PublishOHLC(update domain.OHLCUpdate) {
+	topic := OHLCTopic(update.Resolution, update.Symbol)
+	frame, err := json.Marshal(response{Type: typeOHLC, Topic: topic, Data: update})
 	if err != nil {
 		h.logger.Error("encode OHLC", otelx.String("topic", topic), otelx.Error(err))
 		return
@@ -67,12 +67,24 @@ func (h *Hub) PublishOHLC(o domain.OHLC, closed bool) {
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if cur, ok := h.latest[topic]; ok && !supersedes(data, cur.data) {
+	current, exists := h.latest[topic]
+	switch {
+	case !exists || supersedes(update, current.update):
+		h.latest[topic] = latestOHLC{update: update, frame: frame}
+	case !completesOlderPeriod(update, current.update):
 		return
 	}
-	h.latest[topic] = latestOHLC{data: data, frame: frame}
 	for c := range h.topics[topic] {
 		c.enqueue(frame)
+	}
+}
+
+// Resync tells every client to load the history again.
+func (h *Hub) Resync() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.connections {
+		h.queue(c, response{Type: typeResync})
 	}
 }
 
@@ -89,13 +101,12 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return // Accept has written the HTTP error
 	}
 
-	if !h.register() { // closed during the handshake
+	c := newConnection(conn)
+	if !h.register(c) { // closed during the handshake
 		conn.Close(ws.StatusGoingAway, "server shutting down")
 		return
 	}
 	defer h.wg.Done()
-
-	c := newClient(conn)
 	defer h.unregister(c)
 
 	var loops sync.WaitGroup
@@ -119,27 +130,28 @@ func (h *Hub) Close() {
 	h.wg.Wait()
 }
 
-// register counts a new connection, or reports false once the hub is closed.
-func (h *Hub) register() bool {
+// register reports false once the hub is closed.
+func (h *Hub) register(c *connection) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.ctx.Err() != nil {
 		return false
 	}
 	h.wg.Add(1)
+	h.connections[c] = struct{}{}
 	return true
 }
 
-// unregister removes c from all its topics.
-func (h *Hub) unregister(c *stream) {
+func (h *Hub) unregister(c *connection) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	delete(h.connections, c)
 	for topic := range c.topics {
 		h.removeSubscriber(topic, c)
 	}
 }
 
-func (h *Hub) handleRequest(c *stream, data []byte) {
+func (h *Hub) handleRequest(c *connection, data []byte) {
 	var req request
 	if err := json.Unmarshal(data, &req); err != nil {
 		h.sendError(c, "invalid JSON request")
@@ -173,7 +185,7 @@ func (h *Hub) handleRequest(c *stream, data []byte) {
 // subscribe adds c to topics, then queues the acknowledgement and the latest
 // OHLC of each topic. All of it happens under the lock, so no update can be
 // queued between the snapshot and the subscription.
-func (h *Hub) subscribe(c *stream, topics []string) {
+func (h *Hub) subscribe(c *connection, topics []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -183,8 +195,8 @@ func (h *Hub) subscribe(c *stream, topics []string) {
 			added++
 		}
 	}
-	if len(c.topics)+added > maxTopicsPerClient {
-		h.queue(c, response{Type: typeError, Message: fmt.Sprintf("at most %d topics per connection", maxTopicsPerClient)})
+	if len(c.topics)+added > maxTopicsPerConnection {
+		h.queue(c, response{Type: typeError, Message: fmt.Sprintf("at most %d topics per connection", maxTopicsPerConnection)})
 		return
 	}
 
@@ -192,7 +204,7 @@ func (h *Hub) subscribe(c *stream, topics []string) {
 		c.topics[t] = struct{}{}
 		subs := h.topics[t]
 		if subs == nil {
-			subs = make(map[*stream]struct{})
+			subs = make(map[*connection]struct{})
 			h.topics[t] = subs
 		}
 		subs[c] = struct{}{}
@@ -206,7 +218,7 @@ func (h *Hub) subscribe(c *stream, topics []string) {
 	}
 }
 
-func (h *Hub) unsubscribe(c *stream, topics []string) {
+func (h *Hub) unsubscribe(c *connection, topics []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, t := range topics {
@@ -217,7 +229,7 @@ func (h *Hub) unsubscribe(c *stream, topics []string) {
 }
 
 // removeSubscriber must be called with h.mu held.
-func (h *Hub) removeSubscriber(topic string, c *stream) {
+func (h *Hub) removeSubscriber(topic string, c *connection) {
 	subs := h.topics[topic]
 	delete(subs, c)
 	if len(subs) == 0 {
@@ -225,11 +237,11 @@ func (h *Hub) removeSubscriber(topic string, c *stream) {
 	}
 }
 
-func (h *Hub) sendError(c *stream, message string) {
+func (h *Hub) sendError(c *connection, message string) {
 	h.queue(c, response{Type: typeError, Message: message})
 }
 
-func (h *Hub) queue(c *stream, resp response) {
+func (h *Hub) queue(c *connection, resp response) {
 	frame, err := json.Marshal(resp)
 	if err != nil {
 		h.logger.Error("encode response", otelx.String("type", resp.Type), otelx.Error(err))

@@ -12,19 +12,16 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tuanta7/engo/internal/handler/rest"
-	"github.com/tuanta7/engo/internal/handler/websocket"
-	redispubsub "github.com/tuanta7/engo/internal/pubsub/redis"
-	mongorepo "github.com/tuanta7/engo/internal/repository/mongo"
+	"github.com/tuanta7/engo/internal/handler/httpapi"
+	"github.com/tuanta7/engo/internal/handler/livews"
+	"github.com/tuanta7/engo/internal/pubsub/redispubsub"
+	"github.com/tuanta7/engo/internal/repository/mongorepo"
 	"github.com/tuanta7/engo/pkg/mongo"
 	"github.com/tuanta7/engo/pkg/otelx"
 	"github.com/tuanta7/engo/pkg/redis"
 )
 
-const (
-	ohlcCollection  = "ohlc"
-	shutdownTimeout = 10 * time.Second
-)
+const shutdownTimeout = 10 * time.Second
 
 func main() {
 	if err := run(); err != nil {
@@ -60,11 +57,11 @@ func run() error {
 	}
 	defer rd.Close()
 
-	hub := websocket.NewHub(websocket.HubConfig{OriginPatterns: cfg.HTTP.AllowedOrigins}, logger)
+	hub := livews.NewHub(livews.HubConfig{OriginPatterns: cfg.HTTP.AllowedOrigins}, logger)
 	subscriber := redispubsub.NewOHLCSubscriber(rd.Client, logger)
 
-	ohlcRepo := mongorepo.NewOHLCRepository(mg.Database(cfg.Mongo.Database).Collection(ohlcCollection))
-	ohlcHandler := rest.NewOHLCHandler(ohlcRepo, logger)
+	ohlcRepo := mongorepo.NewOHLCRepository(mg.Database(cfg.Mongo.Database))
+	ohlcHandler := httpapi.NewOHLCHandler(ohlcRepo, logger)
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /ws", hub)
@@ -81,7 +78,7 @@ func run() error {
 
 	errc := make(chan error, 2)
 	go func() {
-		if err := subscriber.Run(ctx, hub.PublishOHLC); err != nil {
+		if err := subscriber.Run(ctx, hub); err != nil {
 			errc <- fmt.Errorf("redis subscriber: %w", err)
 		}
 	}()

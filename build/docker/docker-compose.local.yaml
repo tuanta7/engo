@@ -12,3 +12,19 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+
+  mongo:
+    image: mongo:8.0
+    container_name: engo-mongo
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  mongo-data:
