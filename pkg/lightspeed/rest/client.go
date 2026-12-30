@@ -4,11 +4,17 @@ package rest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"time"
+
+	"github.com/tuanta7/engo/pkg/lightspeed"
 )
+
+const maxAttempts = 4
 
 type Client struct {
 	cfg     Config
@@ -21,6 +27,8 @@ func NewClient(opts ...Option) (*Client, error) {
 		BaseURL:    BaseURL,
 		APIVersion: DefaultAPIVersion,
 		Timeout:    DefaultTimeout,
+
+		RetryBackoff: lightspeed.Backoff{Base: 500 * time.Millisecond, Max: 10 * time.Second},
 	}
 	for _, opt := range opts {
 		opt(&cfg)
@@ -50,13 +58,6 @@ type APIError struct {
 	Body       string
 }
 
-func (e *APIError) Error() string {
-	if e.Code != "" || e.Message != "" {
-		return fmt.Sprintf("lightspeed/rest: HTTP %d: %s: %s", e.StatusCode, e.Code, e.Message)
-	}
-	return fmt.Sprintf("lightspeed/rest: HTTP %d: %s", e.StatusCode, e.Body)
-}
-
 func newAPIError(statusCode int, body []byte) *APIError {
 	apiErr := &APIError{StatusCode: statusCode, Body: string(body)}
 	var payload struct {
@@ -70,8 +71,19 @@ func newAPIError(statusCode int, body []byte) *APIError {
 	return apiErr
 }
 
-// Do sends a signed request. A relative request URL is resolved against the
-// configured base URL. The caller owns the response body.
+// Temporary reports whether the same request may succeed later. An exceeded
+// daily quota is a 403 and is not temporary.
+func (e *APIError) Temporary() bool {
+	return e.StatusCode == http.StatusTooManyRequests || e.StatusCode >= http.StatusInternalServerError
+}
+
+func (e *APIError) Error() string {
+	if e.Code != "" || e.Message != "" {
+		return fmt.Sprintf("lightspeed/rest: HTTP %d: %s: %s", e.StatusCode, e.Code, e.Message)
+	}
+	return fmt.Sprintf("lightspeed/rest: HTTP %d: %s", e.StatusCode, e.Body)
+}
+
 func (c *Client) Do(req *http.Request) (*http.Response, error) {
 	if req == nil || req.URL == nil {
 		return nil, fmt.Errorf("lightspeed/rest: request URL is required")
@@ -83,9 +95,35 @@ func (c *Client) Do(req *http.Request) (*http.Response, error) {
 	return c.http.Do(req)
 }
 
-// get sends a signed GET to path and decodes the JSON response into out.
 func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
-	u := &url.URL{Path: path, RawQuery: query.Encode()}
+	for attempt := 1; ; attempt++ {
+		err := c.getOnce(ctx, path, query, out)
+		if err == nil || attempt == maxAttempts || !isTemporary(err) {
+			return err
+		}
+		if waitErr := c.cfg.RetryBackoff.Wait(ctx, attempt); waitErr != nil {
+			return errors.Join(err, waitErr)
+		}
+	}
+}
+
+func isTemporary(err error) bool {
+	var (
+		apiErr     *APIError
+		requestErr *url.Error
+	)
+	if errors.As(err, &apiErr) {
+		return apiErr.Temporary()
+	}
+	return errors.As(err, &requestErr) && !errors.Is(err, context.Canceled)
+}
+
+func (c *Client) getOnce(ctx context.Context, path string, query url.Values, out any) error {
+	u := &url.URL{
+		Path:     path,
+		RawQuery: query.Encode(),
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return fmt.Errorf("lightspeed/rest: build request: %w", err)
@@ -101,12 +139,11 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return fmt.Errorf("lightspeed/rest: GET %s: read body: %w", path, err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+	} else if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return newAPIError(resp.StatusCode, body)
-	}
-	if err := json.Unmarshal(body, out); err != nil {
+	} else if err := json.Unmarshal(body, out); err != nil {
 		return fmt.Errorf("lightspeed/rest: GET %s: decode response: %w", path, err)
 	}
+
 	return nil
 }

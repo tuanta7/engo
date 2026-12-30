@@ -24,13 +24,16 @@ type Handler[T any] func(ctx context.Context, msg T) error
 type rawHandler func(ctx context.Context, data []byte) error
 
 // decodeInto adapts a typed Handler to the raw frame dispatcher.
-func decodeInto[T any](enc Encoding, h Handler[T]) rawHandler {
+func decodeInto[T any](enc Encoding, msgType MessageType, h Handler[T]) rawHandler {
 	return func(ctx context.Context, data []byte) error {
 		var msg T
 		if err := enc.Unmarshal(data, &msg); err != nil {
-			return fmt.Errorf("decode %T: %w", msg, err)
+			return fmt.Errorf("%s decode %T: %w", errPrefix, msg, err)
 		}
-		return h(ctx, msg)
+		if err := h(ctx, msg); err != nil {
+			return &handlerError{messageType: msgType, err: err}
+		}
+		return nil
 	}
 }
 
@@ -39,7 +42,7 @@ func setHandler[T any](c *Client, t MessageType, h Handler[T]) error {
 		return fmt.Errorf("%s nil handler for message type %q", errPrefix, t)
 	}
 	c.mu.Lock()
-	c.handlers[t] = decodeInto(c.cfg.Encoding, h)
+	c.handlers[t] = decodeInto(c.cfg.Encoding, t, h)
 	c.mu.Unlock()
 	return nil
 }
@@ -64,7 +67,9 @@ type pingMessage struct {
 }
 
 func (c *Client) readAndDispatch(ctx context.Context) error {
-	data, err := c.read(ctx)
+	readCtx, cancel := context.WithTimeout(ctx, c.cfg.IdleTimeout)
+	defer cancel()
+	data, err := c.read(readCtx)
 	if err != nil {
 		return fmt.Errorf("%s read: %w", errPrefix, err)
 	}
@@ -84,10 +89,7 @@ func (c *Client) dispatch(ctx context.Context, data []byte) error {
 		if handler == nil {
 			return nil
 		}
-		if err := handler(ctx, data); err != nil {
-			return fmt.Errorf("%s handle %q message: %w", errPrefix, env.Type, err)
-		}
-		return nil
+		return handler(ctx, data)
 	}
 
 	action := env.Action

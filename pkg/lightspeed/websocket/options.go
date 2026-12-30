@@ -3,6 +3,7 @@ package websocket
 import (
 	"time"
 
+	"github.com/tuanta7/engo/pkg/lightspeed"
 	"go.uber.org/zap"
 )
 
@@ -17,6 +18,9 @@ const (
 	DefaultEncoding          = EncodingJSON
 	DefaultHeartbeatInterval = 25 * time.Second
 	DefaultTimeout           = 60 * time.Second
+	// DefaultIdleTimeout allows two unanswered heartbeats. A dead TCP
+	// connection can otherwise look healthy for minutes.
+	DefaultIdleTimeout = 60 * time.Second
 )
 
 type Config struct {
@@ -27,7 +31,13 @@ type Config struct {
 	HeartbeatInterval time.Duration
 	// Timeout bounds the handshake (welcome and auth) and each write.
 	Timeout time.Duration
-	Logger  *zap.Logger
+	// IdleTimeout is how long the server may stay silent before the connection
+	// is considered lost. The server answers heartbeats, so it must be longer
+	// than HeartbeatInterval.
+	IdleTimeout      time.Duration
+	ReconnectBackoff lightspeed.Backoff
+	OnReconnect      func()
+	Logger           *zap.Logger
 }
 
 type Option func(*Config)
@@ -57,6 +67,20 @@ func WithTimeout(timeout time.Duration) Option {
 	return func(c *Config) { c.Timeout = timeout }
 }
 
+func WithIdleTimeout(timeout time.Duration) Option {
+	return func(c *Config) { c.IdleTimeout = timeout }
+}
+
+func WithReconnectBackoff(backoff lightspeed.Backoff) Option {
+	return func(c *Config) { c.ReconnectBackoff = backoff }
+}
+
+// WithOnReconnect sets a function called after every reconnect, once all
+// subscriptions are active again. It must not block: it delays reading.
+func WithOnReconnect(fn func()) Option {
+	return func(c *Config) { c.OnReconnect = fn }
+}
+
 // WithLogger sets the logger. A nil logger disables logging, which is the default.
 func WithLogger(logger *zap.Logger) Option {
 	return func(c *Config) {
@@ -73,6 +97,8 @@ func defaultConfig() Config {
 		Encoding:          DefaultEncoding,
 		HeartbeatInterval: DefaultHeartbeatInterval,
 		Timeout:           DefaultTimeout,
+		IdleTimeout:       DefaultIdleTimeout,
+		ReconnectBackoff:  reconnectBackoff,
 		Logger:            zap.NewNop(),
 	}
 }

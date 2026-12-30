@@ -65,7 +65,7 @@ func (s *OHLCSuite) TestRequestQuery() {
 	s.Equal("ACB", q.Get("symbol"))
 	s.Equal("STOCK", q.Get("type"))
 	s.Equal("15", q.Get("resolution"))
-	s.Equal("1773657310", q.Get("from"))
+	s.Equal("1773657309", q.Get("from"), "DNSE excludes the period opening at from")
 	s.Equal("1773830110", q.Get("to"))
 }
 

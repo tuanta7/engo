@@ -3,6 +3,8 @@ package rest
 import (
 	"net/http"
 	"time"
+
+	"github.com/tuanta7/engo/pkg/lightspeed"
 )
 
 const (
@@ -21,6 +23,8 @@ type Config struct {
 	APIVersion string
 	Timeout    time.Duration
 	Transport  http.RoundTripper
+
+	RetryBackoff lightspeed.Backoff
 }
 
 type Option func(*Config)
@@ -37,14 +41,25 @@ func WithCredentials(apiKey, apiSecret string) Option {
 }
 
 func WithAPIVersion(version string) Option {
-	return func(c *Config) { c.APIVersion = version }
+	return func(c *Config) {
+		c.APIVersion = version
+	}
 }
 
 func WithTimeout(timeout time.Duration) Option {
-	return func(c *Config) { c.Timeout = timeout }
+	return func(c *Config) {
+		c.Timeout = timeout
+	}
 }
 
-// WithTransport sets the underlying transport; requests are still signed.
+func WithRetryBackoff(backoff lightspeed.Backoff) Option {
+	return func(c *Config) {
+		c.RetryBackoff = backoff
+	}
+}
+
 func WithTransport(rt http.RoundTripper) Option {
-	return func(c *Config) { c.Transport = rt }
+	return func(c *Config) {
+		c.Transport = rt
+	}
 }
