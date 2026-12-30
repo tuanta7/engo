@@ -1,6 +1,6 @@
 TEST_COMPOSE := docker compose -f build/docker/docker-compose.test.yaml
 
-.PHONY: get-ipv4 run-infra run-ingestor run-priceboard run-web start-test-services stop-test-services test
+.PHONY: get-ipv4 run-infra run-ingestor run-priceboard run-backtester run-web start-test-services stop-test-services test
 
 get-ipv4:
 	curl -4 ifconfig.me
@@ -13,6 +13,9 @@ run-ingestor: run-infra
 
 run-priceboard:
 	go run ./cmd/priceboard
+
+run-backtester:
+	go run ./cmd/backtester
 
 run-web:
 	cd web && pnpm dev
