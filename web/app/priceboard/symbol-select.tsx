@@ -14,6 +14,7 @@ export function SymbolSelect({
   return (
     <select
       aria-label="Symbol"
+      className="field"
       value={value}
       onChange={(event) =>
         router.push(`/priceboard?${new URLSearchParams({ symbol: event.target.value })}`)
