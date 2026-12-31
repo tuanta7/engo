@@ -21,11 +21,11 @@ const exampleStrategy: Strategy = {
   },
   entry: {
     all: [
-      { left: "fast", op: "crosses_above", right: "slow" },
-      { left: "rsi", op: "lt", right: 70 },
+      { left: "fast.value", op: "crosses_above", right: "slow.value" },
+      { left: "rsi.value", op: "lt", right: 70 },
     ],
   },
-  exit: { any: [{ left: "fast", op: "crosses_below", right: "slow" }] },
+  exit: { any: [{ left: "fast.value", op: "crosses_below", right: "slow.value" }] },
   risk: { stopLossPct: 7, takeProfitPct: 15 },
 };
 

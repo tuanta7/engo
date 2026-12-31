@@ -12,10 +12,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/tuanta7/engo/internal/handler/httpapi"
 	"github.com/tuanta7/engo/internal/handler/livews"
 	"github.com/tuanta7/engo/internal/pubsub/redispubsub"
 	"github.com/tuanta7/engo/internal/repository/mongorepo"
+	"github.com/tuanta7/engo/internal/usecase/history"
 	"github.com/tuanta7/engo/pkg/mongo"
 	"github.com/tuanta7/engo/pkg/otelx"
 	"github.com/tuanta7/engo/pkg/redis"
@@ -61,18 +63,10 @@ func run() error {
 	subscriber := redispubsub.NewOHLCSubscriber(rd.Client, logger)
 
 	ohlcRepo := mongorepo.NewOHLCRepository(mg.Database(cfg.Mongo.Database))
-	ohlcHandler := httpapi.NewOHLCHandler(ohlcRepo, logger)
-
-	mux := http.NewServeMux()
-	mux.Handle("GET /ws", hub)
-	mux.HandleFunc("GET /api/symbols", ohlcHandler.ListSymbols)
-	mux.HandleFunc("GET /api/ohlc", ohlcHandler.GetHistory)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	})
+	ohlcHandler := httpapi.NewOHLCHandler(history.NewUseCase(ohlcRepo), logger)
 	server := &http.Server{
 		Addr:              cfg.HTTP.Addr,
-		Handler:           mux,
+		Handler:           routes(hub, ohlcHandler, logger),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -106,4 +100,12 @@ func run() error {
 	}
 	hub.Close()
 	return err
+}
+
+func routes(hub *livews.Hub, handler *httpapi.OHLCHandler, logger *otelx.Logger) http.Handler {
+	router := httpapi.NewRouter(logger)
+	router.GET("/ws", gin.WrapH(hub))
+	router.GET("/api/symbols", handler.ListSymbols)
+	router.GET("/api/ohlc", handler.GetHistory)
+	return router
 }

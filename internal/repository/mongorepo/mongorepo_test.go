@@ -84,7 +84,7 @@ func (s *MongoSuite) TestBacktestSurvivesStorage() {
 				Name:       "nested",
 				Indicators: map[string]strategy.IndicatorDefinition{"rsi": {Type: "rsi", Params: map[string]float64{"period": 14}}},
 				Entry: &strategy.Condition{All: []strategy.Condition{
-					{Left: &strategy.Operand{Reference: "rsi"}, Operator: strategy.LessThan, Right: &strategy.Operand{Number: 30}},
+					{Left: &strategy.Operand{Reference: "rsi.value"}, Operator: strategy.LessThan, Right: &strategy.Operand{Value: 30}},
 				}},
 			},
 		},

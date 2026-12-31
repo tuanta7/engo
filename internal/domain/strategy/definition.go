@@ -4,8 +4,6 @@ package strategy
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
-	"strings"
 )
 
 // Definition is a strategy as the user writes it.
@@ -17,6 +15,7 @@ type Definition struct {
 	Risk       Risk                           `json:"risk"`
 }
 
+// IndicatorDefinition is an indicator as the user writes it.
 type IndicatorDefinition struct {
 	Type   string             `json:"type"`
 	Params map[string]float64 `json:"params,omitempty"`
@@ -28,7 +27,7 @@ type Risk struct {
 	TakeProfitPct float64 `json:"takeProfitPct,omitempty"`
 }
 
-// Condition is either a group (All or Any) or one comparison.
+// Condition is either a group (all/any) or one comparison.
 type Condition struct {
 	All []Condition `json:"all,omitempty"`
 	Any []Condition `json:"any,omitempty"`
@@ -49,47 +48,27 @@ const (
 	CrossesBelow   Operator = "crosses_below"
 )
 
-// Operand is a reference such as "close", "fast" or "macd.signal", or a number
-// when Reference is empty.
+// Operand is a reference such as "close", "fast.value" or "macd.signal",
+// or a value with an empty reference.
 type Operand struct {
 	Reference string
-	Number    float64
+	Value     float64
 }
 
 func (o Operand) MarshalJSON() ([]byte, error) {
 	if o.Reference != "" {
 		return json.Marshal(o.Reference)
 	}
-	return json.Marshal(o.Number)
+	return json.Marshal(o.Value)
 }
 
 func (o *Operand) UnmarshalJSON(data []byte) error {
 	*o = Operand{}
-	if json.Unmarshal(data, &o.Number) == nil {
+	if json.Unmarshal(data, &o.Value) == nil {
 		return nil
 	}
 	if json.Unmarshal(data, &o.Reference) == nil && o.Reference != "" {
 		return nil
 	}
 	return errors.New("an operand must be a name or a number")
-}
-
-// FieldError points at the part of the definition that is wrong.
-type FieldError struct {
-	Path    string `json:"path"`
-	Message string `json:"message"`
-}
-
-type ValidationError []FieldError
-
-func (e ValidationError) Error() string {
-	messages := make([]string, len(e))
-	for i, field := range e {
-		messages[i] = field.Path + ": " + field.Message
-	}
-	return strings.Join(messages, "; ")
-}
-
-func (e *ValidationError) add(path, format string, args ...any) {
-	*e = append(*e, FieldError{Path: path, Message: fmt.Sprintf(format, args...)})
 }

@@ -59,7 +59,7 @@ func run() error {
 	useCase := backtest.NewUseCase(mongorepo.NewOHLCRepository(database), runs)
 	server := &http.Server{
 		Addr:        cfg.HTTP.Addr,
-		Handler:     routes(httpapi.NewBacktestHandler(useCase, logger)),
+		Handler:     routes(httpapi.NewBacktestHandler(useCase, logger), logger),
 		ReadTimeout: readTimeout,
 	}
 
@@ -83,14 +83,11 @@ func run() error {
 	return nil
 }
 
-func routes(handler *httpapi.BacktestHandler) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/indicators", handler.ListIndicators)
-	mux.HandleFunc("POST /api/backtests", handler.Create)
-	mux.HandleFunc("GET /api/backtests", handler.List)
-	mux.HandleFunc("GET /api/backtests/{id}", handler.Get)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	})
-	return mux
+func routes(handler *httpapi.BacktestHandler, logger *otelx.Logger) http.Handler {
+	router := httpapi.NewRouter(logger)
+	router.GET("/api/indicators", handler.ListIndicators)
+	router.POST("/api/backtests", handler.Create)
+	router.GET("/api/backtests", handler.List)
+	router.GET("/api/backtests/:id", handler.Get)
+	return router
 }

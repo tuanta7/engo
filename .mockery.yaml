@@ -1,0 +1,18 @@
+template: testify
+force-file-write: true
+dir: internal/mocks
+pkgname: mocks
+filename: "{{.SrcPackageName}}_repository.go"
+structname: "{{.SrcPackageName | firstUpper}}{{.InterfaceName}}"
+
+packages:
+  github.com/tuanta7/engo/internal/usecase/backtest:
+    interfaces:
+      OHLCRepository:
+      RunRepository:
+  github.com/tuanta7/engo/internal/usecase/history:
+    interfaces:
+      Repository:
+  github.com/tuanta7/engo/internal/usecase/reconcile:
+    interfaces:
+      Repository:

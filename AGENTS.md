@@ -7,6 +7,10 @@ Two principles override convenience:
 1. **Code explains itself.** Improve the code before reaching for a comment.
 2. **Build the real solution.** Use proven infrastructure, not temporary stand-ins.
 
+## Code Style
+
+1. No single-line struct initialization
+
 ## Self-documenting code
 
 Express intent through names, types and structure.

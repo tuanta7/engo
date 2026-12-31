@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	mongoURI  = "mongodb://localhost:27018"
-	redisAddr = "localhost:6380"
+	mongoURI        = "mongodb://localhost:27018"
+	redisAddr       = "localhost:6380"
+	redisPubSubAddr = "localhost:6381"
 
 	connectTimeout = 3 * time.Second
 	startHint      = "test services are not reachable, start them with: make start-test-services"
@@ -40,9 +41,25 @@ func NewMongoDatabase(t *testing.T) *mongodb.Database {
 
 func NewRedisClient(t *testing.T) *goredis.Client {
 	t.Helper()
+	return connectRedis(t, redisAddr)
+}
+
+// NewRedisPubSubClient returns a client of an emptied server reserved for the
+// redispubsub tests. Tests using it must not run in parallel.
+func NewRedisPubSubClient(t *testing.T) *goredis.Client {
+	t.Helper()
+	client := connectRedis(t, redisPubSubAddr)
+	require.NoError(t, client.FlushAll(context.Background()).Err())
+	return client
+}
+
+func connectRedis(t *testing.T, addr string) *goredis.Client {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
 	defer cancel()
-	client := goredis.NewClient(&goredis.Options{Addr: redisAddr})
+	client := goredis.NewClient(&goredis.Options{
+		Addr: addr,
+	})
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	require.NoError(t, client.Ping(ctx).Err(), startHint)
 	return client

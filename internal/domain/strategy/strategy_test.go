@@ -32,7 +32,7 @@ func TestConditions(t *testing.T) {
 		want  []bool
 	}{
 		"compares with a number":          {`{"left":"close","op":"gte","right":3}`, []bool{false, false, true, true, false}},
-		"is false until indicator ready":  {`{"left":"avg","op":"gt","right":0}`, []bool{false, true, true, true, true}},
+		"is false until indicator ready":  {`{"left":"avg.value","op":"gt","right":0}`, []bool{false, true, true, true, true}},
 		"crosses above only at the cross": {`{"left":"close","op":"crosses_above","right":2.5}`, []bool{false, false, true, false, false}},
 		"crosses below only at the cross": {`{"left":"close","op":"crosses_below","right":2.5}`, []bool{false, false, false, false, true}},
 		"all":                             {`{"all":[{"left":"close","op":"gt","right":1},{"left":"close","op":"lt","right":3}]}`, []bool{false, true, false, false, false}},
@@ -54,7 +54,7 @@ func TestValidationNamesThePath(t *testing.T) {
 			"slow": {"type": "sma", "params": {"period": 0}}
 		},
 		"entry": {"all": [
-			{"left": "close", "op": "gt", "right": "slow"},
+			{"left": "close", "op": "gt", "right": "slow.value"},
 			{"left": "rsl", "op": "above", "right": 1},
 			{"any": []},
 			{"left": "close", "op": "gt"}
@@ -71,6 +71,11 @@ func TestValidationNamesThePath(t *testing.T) {
 		"name", "indicators.close", "indicators.fast.type", "indicators.slow.params",
 		"entry.all[1].left", "entry.all[1].op", "entry.all[2].any", "entry.all[3].right", "exit",
 	}, paths)
+}
+
+func TestIndicatorReferenceNeedsAnOutput(t *testing.T) {
+	_, err := New(parse(t, `{"name":"bare","indicators":{"avg":{"type":"sma"}},"risk":{"stopLossPct":5},"entry":{"left":"avg","op":"gt","right":0}}`))
+	require.ErrorContains(t, err, `entry.left: unknown value "avg"`)
 }
 
 func TestNestingIsLimited(t *testing.T) {

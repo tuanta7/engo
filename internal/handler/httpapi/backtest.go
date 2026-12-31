@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/tuanta7/engo/internal/domain"
 	domainbacktest "github.com/tuanta7/engo/internal/domain/backtest"
 	"github.com/tuanta7/engo/internal/domain/indicator"
@@ -22,21 +23,15 @@ const (
 	backtestTimeout      = 30 * time.Second
 )
 
-type BacktestUseCase interface {
-	Run(ctx context.Context, request backtest.Request) (backtest.Run, error)
-	GetRun(ctx context.Context, id string) (backtest.Run, error)
-	ListRecentRuns(ctx context.Context) ([]backtest.Run, error)
-}
-
 type BacktestHandler struct {
-	backtests BacktestUseCase
-	respond   responder
+	backtests *backtest.UseCase
+	logger    *otelx.Logger
 }
 
-func NewBacktestHandler(backtests BacktestUseCase, logger *otelx.Logger) *BacktestHandler {
+func NewBacktestHandler(backtests *backtest.UseCase, logger *otelx.Logger) *BacktestHandler {
 	return &BacktestHandler{
 		backtests: backtests,
-		respond:   responder{logger: logger},
+		logger:    logger,
 	}
 }
 
@@ -80,20 +75,20 @@ func (r backtestRequest) toRequest() (backtest.Request, error) {
 	}, nil
 }
 
-func (h *BacktestHandler) ListIndicators(w http.ResponseWriter, _ *http.Request) {
-	h.respond.json(w, http.StatusOK, indicator.Specs)
+func (h *BacktestHandler) ListIndicators(c *gin.Context) {
+	c.JSON(http.StatusOK, indicator.Specs)
 }
 
-func (h *BacktestHandler) Create(w http.ResponseWriter, r *http.Request) {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBacktestBodyBytes))
+func (h *BacktestHandler) Create(c *gin.Context) {
+	decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, maxBacktestBodyBytes))
 	decoder.DisallowUnknownFields()
 	var body backtestRequest
 	if err := decoder.Decode(&body); err != nil {
-		h.respond.error(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		respondError(c, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), backtestTimeout)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), backtestTimeout)
 	defer cancel()
 	request, err := body.toRequest()
 	var run backtest.Run
@@ -104,35 +99,38 @@ func (h *BacktestHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var invalid strategy.ValidationError
 	switch {
 	case err == nil:
-		h.respond.json(w, http.StatusCreated, run)
+		c.JSON(http.StatusCreated, run)
 	case errors.As(err, &invalid):
-		h.respond.json(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid backtest", "fields": invalid})
+		c.JSON(http.StatusUnprocessableEntity, gin.H{
+			"error":  "invalid backtest",
+			"fields": invalid,
+		})
 	case errors.Is(err, backtest.ErrNoData), errors.Is(err, backtest.ErrTooMuchData):
-		h.respond.error(w, http.StatusUnprocessableEntity, err.Error())
+		respondError(c, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, context.DeadlineExceeded):
-		h.respond.error(w, http.StatusServiceUnavailable, "the backtest took too long, try a shorter range")
+		respondError(c, http.StatusServiceUnavailable, "the backtest took too long, try a shorter range")
 	default:
-		h.respond.internalError(w, "run backtest", err)
+		respondInternalError(c, h.logger, "run backtest", err)
 	}
 }
 
-func (h *BacktestHandler) Get(w http.ResponseWriter, r *http.Request) {
-	run, err := h.backtests.GetRun(r.Context(), r.PathValue("id"))
+func (h *BacktestHandler) Get(c *gin.Context) {
+	run, err := h.backtests.GetRun(c.Request.Context(), c.Param("id"))
 	switch {
 	case errors.Is(err, backtest.ErrNotFound):
-		h.respond.error(w, http.StatusNotFound, err.Error())
+		respondError(c, http.StatusNotFound, err.Error())
 	case err != nil:
-		h.respond.internalError(w, "get backtest", err)
+		respondInternalError(c, h.logger, "get backtest", err)
 	default:
-		h.respond.json(w, http.StatusOK, run)
+		c.JSON(http.StatusOK, run)
 	}
 }
 
-func (h *BacktestHandler) List(w http.ResponseWriter, r *http.Request) {
-	runs, err := h.backtests.ListRecentRuns(r.Context())
+func (h *BacktestHandler) List(c *gin.Context) {
+	runs, err := h.backtests.ListRecentRuns(c.Request.Context())
 	if err != nil {
-		h.respond.internalError(w, "list backtests", err)
+		respondInternalError(c, h.logger, "list backtests", err)
 		return
 	}
-	h.respond.json(w, http.StatusOK, runs)
+	c.JSON(http.StatusOK, runs)
 }

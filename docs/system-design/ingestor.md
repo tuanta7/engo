@@ -12,13 +12,13 @@ DNSE OHLC (REST) ────────► reconcile ─► corrections ─►
 
 Live data comes only from the trade stream. DNSE's OHLC history is the source of truth for closed periods and repairs whatever the stream missed. There is no attempt to recover single trades: the OHLC is what we keep, and DNSE already has it complete.
 
-| What is lost | How it is repaired |
-| --- | --- |
-| Some trades | Next reconcile, at most 2 minutes after the period settles |
+| What is lost                                          | How it is repaired                                                   |
+| ----------------------------------------------------- | -------------------------------------------------------------------- |
+| Some trades                                           | Next reconcile, at most 2 minutes after the period settles           |
 | DNSE connection (drop, 8-hour limit, silence for 60s) | The SDK reconnects and resubscribes, then a reconcile starts at once |
-| Ingestor down | Reconcile at startup continues from where it last succeeded |
-| MongoDB write | Reconcile finds the difference and writes it |
-| Redis message | See [priceboard](priceboard.md) |
+| Ingestor down                                         | Reconcile at startup continues from where it last succeeded          |
+| MongoDB write                                         | Reconcile finds the difference and writes it                         |
+| Redis message                                         | See [priceboard](priceboard.md)                                      |
 
 The period that is live during an outage stays incomplete until it closes. Its volume and high/low can be too low for up to about 3 minutes.
 

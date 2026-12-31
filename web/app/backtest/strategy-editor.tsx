@@ -74,9 +74,7 @@ function StrategyForm({ strategy, onChange, specs }: EditorProps) {
     ...priceFields,
     ...Object.entries(strategy.indicators).flatMap(([name, { type }]) => {
       const outputs = specOf(type)?.outputs ?? [];
-      return outputs.length > 1
-        ? outputs.map((output) => `${name}.${output}`)
-        : [name];
+      return outputs.map((output) => `${name}.${output}`);
     }),
   ];
 

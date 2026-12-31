@@ -1,83 +1,66 @@
 package httpapi
 
 import (
-	"context"
-	"fmt"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
-	"github.com/tuanta7/engo/internal/domain"
+	"github.com/gin-gonic/gin"
+	"github.com/tuanta7/engo/internal/usecase/history"
 	"github.com/tuanta7/engo/pkg/lightspeed"
 	"github.com/tuanta7/engo/pkg/otelx"
 )
 
-const (
-	defaultOHLCLimit = 1000
-	maxOHLCLimit     = 5000
-)
-
-type OHLCRepository interface {
-	ListSymbols(ctx context.Context, resolution lightspeed.Resolution) ([]string, error)
-	ListRecentOHLC(ctx context.Context, symbol string, resolution lightspeed.Resolution, limit int) ([]domain.OHLC, error)
-}
-
 type OHLCHandler struct {
-	ohlc    OHLCRepository
-	respond responder
+	history *history.UseCase
+	logger  *otelx.Logger
 }
 
-func NewOHLCHandler(ohlc OHLCRepository, logger *otelx.Logger) *OHLCHandler {
+func NewOHLCHandler(history *history.UseCase, logger *otelx.Logger) *OHLCHandler {
 	return &OHLCHandler{
-		ohlc:    ohlc,
-		respond: responder{logger: logger},
+		history: history,
+		logger:  logger,
 	}
 }
 
-func (h *OHLCHandler) ListSymbols(w http.ResponseWriter, r *http.Request) {
-	resolution, err := parseResolution(r.URL.Query().Get("resolution"))
+func (h *OHLCHandler) ListSymbols(c *gin.Context) {
+	resolution, err := parseResolution(c.Query("resolution"))
 	if err != nil {
-		h.respond.error(w, http.StatusBadRequest, err.Error())
+		respondError(c, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	symbols, err := h.ohlc.ListSymbols(r.Context(), resolution)
+	symbols, err := h.history.ListSymbols(c.Request.Context(), resolution)
 	if err != nil {
-		h.respond.internalError(w, "list symbols", err)
+		respondInternalError(c, h.logger, "list symbols", err)
 		return
 	}
-	h.respond.json(w, http.StatusOK, symbols)
+	c.JSON(http.StatusOK, symbols)
 }
 
-func (h *OHLCHandler) GetHistory(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query()
-
-	symbol := strings.ToUpper(strings.TrimSpace(query.Get("symbol")))
-	if symbol == "" {
-		h.respond.error(w, http.StatusBadRequest, "symbol is required")
-		return
-	}
-
-	resolution, err := parseResolution(query.Get("resolution"))
+func (h *OHLCHandler) GetHistory(c *gin.Context) {
+	resolution, err := parseResolution(c.Query("resolution"))
 	if err != nil {
-		h.respond.error(w, http.StatusBadRequest, err.Error())
+		respondError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-
-	limit := defaultOHLCLimit
-	if s := query.Get("limit"); s != "" {
-		if limit, err = strconv.Atoi(s); err != nil || limit < 1 || limit > maxOHLCLimit {
-			h.respond.error(w, http.StatusBadRequest, fmt.Sprintf("limit must be between 1 and %d", maxOHLCLimit))
-			return
-		}
-	}
-
-	history, err := h.ohlc.ListRecentOHLC(r.Context(), symbol, resolution, limit)
+	limit, err := parseLimit(c.Query("limit"))
 	if err != nil {
-		h.respond.internalError(w, "get OHLC history", err)
+		respondError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	h.respond.json(w, http.StatusOK, history)
+
+	symbol := strings.ToUpper(strings.TrimSpace(c.Query("symbol")))
+	ohlc, err := h.history.ListRecentOHLC(c.Request.Context(), symbol, resolution, limit)
+	switch {
+	case errors.Is(err, history.ErrSymbolRequired), errors.Is(err, history.ErrLimitOutOfRange):
+		respondError(c, http.StatusBadRequest, err.Error())
+	case err != nil:
+		respondInternalError(c, h.logger, "get OHLC history", err)
+	default:
+		c.JSON(http.StatusOK, ohlc)
+	}
 }
 
 func parseResolution(s string) (lightspeed.Resolution, error) {
@@ -85,4 +68,15 @@ func parseResolution(s string) (lightspeed.Resolution, error) {
 		return lightspeed.Resolution1Minute, nil
 	}
 	return lightspeed.ParseResolution(s)
+}
+
+func parseLimit(s string) (int, error) {
+	if s == "" {
+		return history.DefaultLimit, nil
+	}
+	limit, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, history.ErrLimitOutOfRange
+	}
+	return limit, nil
 }

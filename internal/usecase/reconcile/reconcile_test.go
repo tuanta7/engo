@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 	"github.com/tuanta7/engo/internal/domain"
+	"github.com/tuanta7/engo/internal/mocks"
 	"github.com/tuanta7/engo/pkg/lightspeed"
 	"github.com/tuanta7/engo/pkg/otelx"
 )
@@ -22,35 +24,6 @@ func (o ohlcStore) list(from, to time.Time) []domain.OHLC {
 		}
 	}
 	return ohlc
-}
-
-type fakeRepository struct {
-	stored          ohlcStore
-	reconciledUntil time.Time
-	saveErr         error
-}
-
-func (r *fakeRepository) ListOHLC(_ context.Context, _ string, _ lightspeed.Resolution, from, to time.Time) ([]domain.OHLC, error) {
-	return r.stored.list(from, to), nil
-}
-
-func (r *fakeRepository) SaveManyOHLC(_ context.Context, ohlc []domain.OHLC) error {
-	if r.saveErr != nil {
-		return r.saveErr
-	}
-	for _, o := range ohlc {
-		r.stored[o.OpenTime] = o
-	}
-	return nil
-}
-
-func (r *fakeRepository) GetReconciledUntil(context.Context, string, lightspeed.Resolution) (time.Time, error) {
-	return r.reconciledUntil, nil
-}
-
-func (r *fakeRepository) SaveReconciledUntil(_ context.Context, _ string, _ lightspeed.Resolution, until time.Time) error {
-	r.reconciledUntil = until
-	return nil
 }
 
 type fakeHistory struct {
@@ -75,7 +48,7 @@ type ReconcileSuite struct {
 	suite.Suite
 	start      time.Time
 	now        time.Time
-	repository *fakeRepository
+	repository *mocks.ReconcileRepository
 	history    *fakeHistory
 	publisher  *fakePublisher
 	useCase    *UseCase
@@ -88,7 +61,7 @@ func TestReconcileSuite(t *testing.T) {
 func (s *ReconcileSuite) SetupTest() {
 	s.start = time.Date(2026, 12, 16, 2, 0, 0, 0, time.UTC)
 	s.now = s.start.Add(10*time.Minute + 30*time.Second)
-	s.repository = &fakeRepository{stored: ohlcStore{}}
+	s.repository = mocks.NewReconcileRepository(s.T())
 	s.history = &fakeHistory{ohlc: ohlcStore{}}
 	s.publisher = &fakePublisher{}
 	for minute := range 60 {
@@ -109,57 +82,100 @@ func (s *ReconcileSuite) reconcile() error {
 	return s.useCase.ReconcileAll(context.Background())
 }
 
+func (s *ReconcileSuite) expectReconciledUntil(until time.Time) {
+	s.repository.EXPECT().GetReconciledUntil(mock.Anything, "HPG", lightspeed.Resolution1Minute).Return(until, nil).Once()
+}
+
+func (s *ReconcileSuite) expectStored(ohlc ...domain.OHLC) {
+	s.repository.EXPECT().
+		ListOHLC(mock.Anything, "HPG", lightspeed.Resolution1Minute, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, _ string, _ lightspeed.Resolution, from, to time.Time) ([]domain.OHLC, error) {
+			stored := ohlcStore{}
+			for _, o := range ohlc {
+				stored[o.OpenTime] = o
+			}
+			return stored.list(from, to), nil
+		}).
+		Once()
+}
+
+func (s *ReconcileSuite) expectAdvanceTo(until time.Time) {
+	s.repository.EXPECT().SaveReconciledUntil(mock.Anything, "HPG", lightspeed.Resolution1Minute, until).Return(nil).Once()
+}
+
 func (s *ReconcileSuite) TestFirstRunStoresSettledHistory() {
 	s.now = s.now.Truncate(time.Minute)
+	var settled []domain.OHLC
+	for minute := range 9 { // the last minute may not be settled
+		settled = append(settled, s.ohlc(minute, 1000))
+	}
+	s.expectReconciledUntil(time.Time{})
+	s.expectStored()
+	s.repository.EXPECT().SaveManyOHLC(mock.Anything, settled).Return(nil).Once()
+	s.expectAdvanceTo(s.start.Add(9 * time.Minute))
+
 	s.Require().NoError(s.reconcile())
 
-	s.Len(s.repository.stored, 9)
-	s.Equal(s.start.Add(9*time.Minute), s.repository.reconciledUntil, "the last minute may not be settled")
 	s.Empty(s.publisher.updates)
 }
 
 func (s *ReconcileSuite) TestRepairsHoleBeforeTheLatestStoredOHLC() {
-	s.repository.reconciledUntil = s.start.Add(2 * time.Minute)
-	for _, o := range []domain.OHLC{s.ohlc(2, 1000), s.ohlc(4, 700), s.ohlc(5, 1000), s.ohlc(6, 1000), s.ohlc(7, 1000), s.ohlc(8, 1000)} {
-		s.repository.stored[o.OpenTime] = o
-	}
+	corrections := []domain.OHLC{s.ohlc(3, 1000), s.ohlc(4, 1000)}
+	s.expectReconciledUntil(s.start.Add(2 * time.Minute))
+	s.expectStored(s.ohlc(2, 1000), s.ohlc(4, 700), s.ohlc(5, 1000), s.ohlc(6, 1000), s.ohlc(7, 1000), s.ohlc(8, 1000))
+	s.repository.EXPECT().SaveManyOHLC(mock.Anything, corrections).Return(nil).Once()
+	s.expectAdvanceTo(s.start.Add(9 * time.Minute))
 
 	s.Require().NoError(s.reconcile())
 
 	s.Equal([]domain.OHLCUpdate{
-		{OHLC: s.ohlc(3, 1000), State: domain.OHLCCorrected},
-		{OHLC: s.ohlc(4, 1000), State: domain.OHLCCorrected},
+		{
+			OHLC:  corrections[0],
+			State: domain.OHLCCorrected,
+		},
+		{
+			OHLC:  corrections[1],
+			State: domain.OHLCCorrected,
+		},
 	}, s.publisher.updates)
-	s.Equal(s.ohlc(4, 1000), s.repository.stored[s.start.Add(4*time.Minute)])
 }
 
+// The mock fails the test on any call that is not expected, here SaveReconciledUntil.
 func (s *ReconcileSuite) TestFailureDoesNotAdvance() {
-	before := s.start.Add(2 * time.Minute)
 	for name, fail := range map[string]func(){
-		"DNSE unavailable": func() { s.history.err = errors.New("unavailable") },
-		"save failed":      func() { s.repository.saveErr = errors.New("unavailable") },
+		"DNSE unavailable": func() {
+			s.history.err = errors.New("unavailable")
+		},
+		"save failed": func() {
+			s.expectStored()
+			s.repository.EXPECT().SaveManyOHLC(mock.Anything, mock.Anything).Return(errors.New("unavailable")).Once()
+		},
 	} {
 		s.Run(name, func() {
 			s.SetupTest()
-			s.repository.reconciledUntil = before
+			s.expectReconciledUntil(s.start.Add(2 * time.Minute))
 			fail()
 			s.ErrorContains(s.reconcile(), "reconcile HPG 1")
-			s.Equal(before, s.repository.reconciledUntil)
 			s.Empty(s.publisher.updates)
 		})
 	}
 }
 
 func (s *ReconcileSuite) TestSkipsWhenNoPeriodClosed() {
+	s.expectReconciledUntil(s.start.Add(9 * time.Minute))
 	s.Require().NoError(s.reconcile())
-	s.now = s.now.Add(10 * time.Second)
-	s.Require().NoError(s.reconcile())
-	s.Len(s.history.requests, 1)
+	s.Empty(s.history.requests)
 }
 
 func (s *ReconcileSuite) TestNewTradingDayComparesWholeHistory() {
-	s.repository.reconciledUntil = s.start.Add(-10 * time.Hour)
+	s.now = s.now.Truncate(time.Minute)
+	s.expectReconciledUntil(s.start.Add(-10 * time.Hour))
+	s.expectStored()
+	s.repository.EXPECT().SaveManyOHLC(mock.Anything, mock.Anything).Return(nil).Once()
+	s.expectAdvanceTo(s.start.Add(9 * time.Minute))
+
 	s.Require().NoError(s.reconcile())
+
 	s.Equal([]time.Time{s.now.Add(-24 * time.Hour)}, s.history.requests)
 }
 

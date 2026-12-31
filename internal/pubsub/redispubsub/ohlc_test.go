@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alicebob/miniredis/v2"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/suite"
 	"github.com/tuanta7/engo/internal/domain"
+	"github.com/tuanta7/engo/internal/testservices"
 	"github.com/tuanta7/engo/pkg/otelx"
 )
 
@@ -54,7 +54,6 @@ type OHLCPubSubSuite struct {
 	suite.Suite
 	ctx       context.Context
 	cancel    context.CancelFunc
-	server    *miniredis.Miniredis
 	client    *goredis.Client
 	publisher *OHLCPublisher
 	received  *recorder
@@ -62,13 +61,15 @@ type OHLCPubSubSuite struct {
 }
 
 func TestOHLCPubSubSuite(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs Docker")
+	}
 	suite.Run(t, new(OHLCPubSubSuite))
 }
 
 func (s *OHLCPubSubSuite) SetupTest() {
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	s.server = miniredis.RunT(s.T())
-	s.client = goredis.NewClient(&goredis.Options{Addr: s.server.Addr()})
+	s.client = testservices.NewRedisPubSubClient(s.T())
 	s.publisher = NewOHLCPublisher(s.client)
 	s.publisher.now = func() time.Time { return openTime.Add(30 * time.Second) }
 	s.received = &recorder{}
@@ -76,7 +77,6 @@ func (s *OHLCPubSubSuite) SetupTest() {
 
 func (s *OHLCPubSubSuite) TearDownTest() {
 	s.cancel()
-	s.client.Close()
 }
 
 func (s *OHLCPubSubSuite) publish(u domain.OHLCUpdate) {
@@ -101,7 +101,9 @@ func (s *OHLCPubSubSuite) expect(want ...domain.OHLCUpdate) {
 
 func (s *OHLCPubSubSuite) TestSnapshotFollowsOnlyLiveOHLC() {
 	s.publish(update(0, 100, domain.OHLCLive))
-	s.Equal(30*time.Second+snapshotRetention, s.server.TTL("ohlc:live:1:HPG"))
+	ttl, err := s.client.PTTL(s.ctx, "ohlc:live:1:HPG").Result()
+	s.Require().NoError(err)
+	s.InDelta(30*time.Second+snapshotRetention, ttl, float64(5*time.Second))
 
 	s.publish(update(1, 50, domain.OHLCLive))
 	s.publish(update(0, 100, domain.OHLCClosed))
@@ -114,7 +116,9 @@ func (s *OHLCPubSubSuite) TestSnapshotFollowsOnlyLiveOHLC() {
 func (s *OHLCPubSubSuite) TestEndedOHLCIsNotStored() {
 	s.publisher.now = func() time.Time { return openTime.Add(time.Hour) }
 	s.publish(update(0, 100, domain.OHLCLive))
-	s.False(s.server.Exists("ohlc:live:1:HPG"))
+	storedSnapshots, err := s.client.Exists(s.ctx, "ohlc:live:1:HPG").Result()
+	s.Require().NoError(err)
+	s.Zero(storedSnapshots)
 }
 
 func (s *OHLCPubSubSuite) TestReplaysSnapshotsThenUpdates() {
@@ -122,7 +126,7 @@ func (s *OHLCPubSubSuite) TestReplaysSnapshotsThenUpdates() {
 	s.subscribe()
 	s.expect(update(0, 100, domain.OHLCLive))
 
-	s.server.Publish(OHLCChannel("1", "HPG"), "not json")
+	s.Require().NoError(s.client.Publish(s.ctx, OHLCChannel("1", "HPG"), "not json").Err())
 	s.publish(update(0, 300, domain.OHLCClosed))
 	s.expect(update(0, 100, domain.OHLCLive), update(0, 300, domain.OHLCClosed))
 
@@ -135,8 +139,9 @@ func (s *OHLCPubSubSuite) TestLostConnectionReplaysSnapshotsAndResyncs() {
 	s.subscribe()
 	s.expect(update(0, 100, domain.OHLCLive))
 
-	s.server.Close()
-	s.Require().NoError(s.server.Restart())
+	killedConnections, err := s.client.ClientKillByFilter(s.ctx, "TYPE", "pubsub").Result()
+	s.Require().NoError(err)
+	s.Require().EqualValues(1, killedConnections)
 
 	s.Eventually(func() bool {
 		_, resyncs := s.received.state()

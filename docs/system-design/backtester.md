@@ -18,16 +18,16 @@ A strategy is JSON: named indicators, conditions on them, and risk limits. It is
       "rsi": {"type": "rsi", "params": {"period": 14}}
     },
     "entry": {"all": [
-      {"left": "fast", "op": "crosses_above", "right": "slow"},
-      {"left": "rsi", "op": "lt", "right": 70}
+      {"left": "fast.value", "op": "crosses_above", "right": "slow.value"},
+      {"left": "rsi.value", "op": "lt", "right": 70}
     ]},
-    "exit": {"any": [{"left": "fast", "op": "crosses_below", "right": "slow"}]},
+    "exit": {"any": [{"left": "fast.value", "op": "crosses_below", "right": "slow.value"}]},
     "risk": {"stopLossPct": 7, "takeProfitPct": 15}
   }
 }
 ```
 
-- An operand is an indicator (`fast`, `macd.signal`), a price field (`open`, `high`, `low`, `close`, `volume`) or a number.
+- An operand is an indicator output (`fast.value`, `macd.signal`), a price field (`open`, `high`, `low`, `close`, `volume`) or a number.
 - Operators: `gt`, `gte`, `lt`, `lte`, `crosses_above`, `crosses_below`.
 - `all` and `any` can be nested.
 

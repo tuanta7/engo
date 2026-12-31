@@ -136,7 +136,7 @@ func TestTooLittleCashForOneLot(t *testing.T) {
 
 func TestFutureDataNeverChangesThePast(t *testing.T) {
 	const rules = `"indicators":{"fast":{"type":"ema","params":{"period":3}},"slow":{"type":"sma","params":{"period":8}}},
-		"entry":{"left":"fast","op":"crosses_above","right":"slow"},"exit":{"left":"fast","op":"crosses_below","right":"slow"}`
+		"entry":{"left":"fast.value","op":"crosses_above","right":"slow.value"},"exit":{"left":"fast.value","op":"crosses_below","right":"slow.value"}`
 	random := rand.New(rand.NewPCG(3, 4))
 	prices := make([][4]float64, 300)
 	for i := range prices {
