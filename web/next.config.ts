@@ -1,7 +1,6 @@
 import type { NextConfig } from "next";
 
-const priceboardURL = process.env.PRICEBOARD_URL ?? "http://localhost:8080";
-const backtesterURL = process.env.BACKTESTER_URL ?? "http://localhost:8090";
+const apiURL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 const nextConfig: NextConfig = {
   experimental: {
@@ -18,13 +17,7 @@ const nextConfig: NextConfig = {
     },
   },
   rewrites() {
-    return [
-      { source: "/api/ohlc", destination: `${priceboardURL}/api/ohlc` },
-      { source: "/api/symbols", destination: `${priceboardURL}/api/symbols` },
-      ...["/api/indicators", "/api/backtests", "/api/backtests/:id"].map(
-        (path) => ({ source: path, destination: `${backtesterURL}${path}` }),
-      ),
-    ];
+    return [{ source: "/api/:path*", destination: `${apiURL}/api/:path*` }];
   },
 };
 

@@ -8,16 +8,23 @@ import (
 
 const maxPeriod = 500
 
-// Spec describes one indicator type. The API serves it, so that a form can be
-// built without knowing the indicators.
-type Spec struct {
-	Type        string   `json:"type"`
-	Label       string   `json:"label"`
-	Description string   `json:"description"`
-	Params      []Param  `json:"params"`
-	Outputs     []string `json:"outputs"`
+var Specs = []Spec{
+	smaSpec,
+	emaSpec,
+	rsiSpec,
+	macdSpec,
+	bollingerSpec,
+	atrSpec,
+	highestSpec,
+	lowestSpec,
+}
 
-	build func(params map[string]float64) Indicator
+func FindSpec(indicatorType string) (Spec, bool) {
+	i := slices.IndexFunc(Specs, func(s Spec) bool { return s.Type == indicatorType })
+	if i < 0 {
+		return Spec{}, false
+	}
+	return Specs[i], true
 }
 
 type Param struct {
@@ -38,24 +45,16 @@ func periodParam(name string, defaultValue float64) Param {
 	}
 }
 
-// Specs lists every indicator type.
-var Specs = []Spec{
-	smaSpec,
-	emaSpec,
-	rsiSpec,
-	macdSpec,
-	bollingerSpec,
-	atrSpec,
-	highestSpec,
-	lowestSpec,
-}
+// Spec describes one indicator type. The API serves it, so that a form can be
+// built without knowing the indicators.
+type Spec struct {
+	Type        string   `json:"type"`
+	Label       string   `json:"label"`
+	Description string   `json:"description"`
+	Params      []Param  `json:"params"`
+	Outputs     []string `json:"outputs"`
 
-func FindSpec(indicatorType string) (Spec, bool) {
-	i := slices.IndexFunc(Specs, func(s Spec) bool { return s.Type == indicatorType })
-	if i < 0 {
-		return Spec{}, false
-	}
-	return Specs[i], true
+	build func(params map[string]float64) Indicator
 }
 
 // New builds the indicator. Missing params take their default.

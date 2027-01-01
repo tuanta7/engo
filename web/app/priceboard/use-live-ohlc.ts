@@ -17,10 +17,10 @@ const maxRetryDelayMs = 15_000;
 const closeGraceMs = 10_000;
 
 function webSocketURL() {
-  return (
-    process.env.NEXT_PUBLIC_PRICEBOARD_WS_URL ??
-    `ws://${window.location.hostname}:8080/ws`
-  );
+  const apiURL =
+    process.env.NEXT_PUBLIC_API_URL ??
+    `http://${window.location.hostname}:8000`;
+  return `${apiURL.replace(/^http/, "ws")}/ws`;
 }
 
 /**

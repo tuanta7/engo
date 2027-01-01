@@ -25,6 +25,7 @@ Redis pub/sub and WebSocket both forget messages nobody received. So the live pa
 - **An OHLC is `live`, `closed` or `corrected`.** A live update never replaces a closed one, and nothing but a new correction or history replaces a corrected one.
 - **A browser that falls too far behind is disconnected.** It then reconnects and loads history, instead of silently missing updates.
 - **Redis keeps a snapshot of each live period**, so a new subscriber does not wait for the next trade.
+- **Any number of instances can run behind nginx.** Redis pub/sub gives each one every update, and the only state they hold is their own connections. When one stops, its browsers reconnect to another and load history.
 
 ## WebSocket messages
 

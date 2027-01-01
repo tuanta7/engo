@@ -58,7 +58,7 @@ export function OHLCChart({ symbol }: { symbol: string }) {
 
   return (
     <>
-      <p className="my-3 flex flex-wrap gap-x-4 text-sm tabular-nums">
+      <p className="my-3 flex flex-wrap gap-x-4">
         <span role="status">{statusLabels[status]}</span>
         {shown && (
           <span>

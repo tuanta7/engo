@@ -60,8 +60,8 @@ export function EquityChart({
 
   return (
     <figure>
-      <figcaption className="mb-2 flex flex-wrap gap-x-6 text-sm tabular-nums">
-        <span className="font-medium">Equity, million VND</span>
+      <figcaption className="mb-2 flex flex-wrap gap-x-6">
+        <span>Equity, million VND</span>
         {shown && (
           <>
             <span>{formatDay(shown.day)}</span>
@@ -73,7 +73,7 @@ export function EquityChart({
             </LegendEntry>
           </>
         )}
-        <span className="text-neutral-600">▲ buy ▼ sell</span>
+        <span>▲ buy ▼ sell</span>
       </figcaption>
       <div ref={container} className="h-80" />
     </figure>

@@ -31,12 +31,12 @@ export function BacktestReport({ run }: { run: Run }) {
   ];
 
   return (
-    <section className="mt-8 space-y-6 border-t border-neutral-200 pt-6">
+    <section className="mt-8 space-y-6">
       <header>
-        <h2 className="text-lg font-semibold">
+        <h2>
           {run.request.symbol} · {run.request.strategy.name}
         </h2>
-        <p className="text-sm text-neutral-600">
+        <p>
           Tested {formatDay(run.firstOpenTime)} to {formatDay(run.lastOpenTime)}{" "}
           ({vnd(run.ohlcCount)} OHLC). Final equity {vnd(metrics.finalEquity)}{" "}
           VND.
@@ -46,8 +46,8 @@ export function BacktestReport({ run }: { run: Run }) {
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         {figures.map(([label, value]) => (
           <div key={label}>
-            <dt className="text-sm text-neutral-600">{label}</dt>
-            <dd className="text-xl font-semibold tabular-nums">{value}</dd>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
           </div>
         ))}
       </dl>
@@ -55,15 +55,15 @@ export function BacktestReport({ run }: { run: Run }) {
       <EquityChart equity={equity} positions={positions} />
 
       <div className="overflow-x-auto">
-        <table className="w-full text-right text-sm tabular-nums">
-          <caption className="mb-2 text-left font-medium">
+        <table className="w-full text-right">
+          <caption className="mb-2 text-left">
             Positions ({positions.length}), prices and amounts in VND
           </caption>
-          <thead className="border-b border-neutral-300 text-neutral-600">
+          <thead>
             <tr>
               {["Bought", "Price", "Sold", "Price", "Shares", "Fees + tax", "Profit", "Return", "Closed by"].map(
                 (heading, i) => (
-                  <th key={i} className="px-2 py-1 font-medium">
+                  <th key={i}>
                     {heading}
                   </th>
                 ),
@@ -76,21 +76,20 @@ export function BacktestReport({ run }: { run: Run }) {
               return (
                 <tr
                   key={position.entryTime}
-                  className="border-b border-neutral-100"
                 >
-                  <td className="px-2 py-1">{formatTime(position.entryTime)}</td>
-                  <td className="px-2 py-1">{vnd(position.entryPrice)}</td>
-                  <td className="px-2 py-1">
+                  <td>{formatTime(position.entryTime)}</td>
+                  <td>{vnd(position.entryPrice)}</td>
+                  <td>
                     {isOpen ? "–" : formatTime(position.exitTime)}
                   </td>
-                  <td className="px-2 py-1">{vnd(position.exitPrice)}</td>
-                  <td className="px-2 py-1">{vnd(position.quantity)}</td>
-                  <td className="px-2 py-1">
+                  <td>{vnd(position.exitPrice)}</td>
+                  <td>{vnd(position.quantity)}</td>
+                  <td>
                     {vnd(position.fees + position.tax)}
                   </td>
-                  <td className="px-2 py-1">{vnd(position.profit)}</td>
-                  <td className="px-2 py-1">{percent(position.returnPct)}</td>
-                  <td className="px-2 py-1">
+                  <td>{vnd(position.profit)}</td>
+                  <td>{percent(position.returnPct)}</td>
+                  <td>
                     {exitReasonLabels[position.exitReason]}
                   </td>
                 </tr>

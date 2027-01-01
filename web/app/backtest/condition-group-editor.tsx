@@ -62,12 +62,11 @@ export function ConditionGroupEditor({
     });
 
   return (
-    <fieldset className="space-y-2 text-sm">
-      <legend className="mb-1 font-medium">{title}</legend>
+    <fieldset className="space-y-2">
+      <legend className="mb-1">{title}</legend>
       {comparisons.length > 1 && (
         <select
           aria-label={`${title}: how conditions combine`}
-          className="field"
           value={group.match}
           onChange={(event) =>
             change({ match: event.target.value as Group["match"] })
@@ -87,7 +86,6 @@ export function ConditionGroupEditor({
           />
           <select
             aria-label="Operator"
-            className="field"
             value={comparison.op}
             onChange={(event) => setComparison(index, { op: event.target.value })}
           >
@@ -105,7 +103,6 @@ export function ConditionGroupEditor({
           />
           <button
             type="button"
-            className="button"
             aria-label="Remove condition"
             onClick={() =>
               change({ comparisons: comparisons.filter((_, i) => i !== index) })
@@ -117,7 +114,6 @@ export function ConditionGroupEditor({
       ))}
       <button
         type="button"
-        className="button"
         onClick={() =>
           change({
             comparisons: [...comparisons, { left: "close", op: "gt", right: 0 }],
@@ -147,7 +143,6 @@ function OperandInput({
     <>
       <select
         aria-label={label}
-        className="field"
         value={isNumber ? numberOption : value}
         onChange={(event) =>
           onChange(event.target.value === numberOption ? 0 : event.target.value)
@@ -165,7 +160,7 @@ function OperandInput({
           type="number"
           step="any"
           required
-          className="field w-24"
+          className="w-24"
           value={value}
           onChange={(event) => onChange(Number(event.target.value))}
         />

@@ -19,8 +19,7 @@ const (
 )
 
 type Repository interface {
-	ListOHLC(ctx context.Context, symbol string, resolution lightspeed.Resolution, from, to time.Time) ([]domain.OHLC, error)
-	SaveManyOHLC(ctx context.Context, ohlc []domain.OHLC) error
+	OHLCStore
 	// GetReconciledUntil returns the zero time for a series never reconciled.
 	GetReconciledUntil(ctx context.Context, symbol string, resolution lightspeed.Resolution) (time.Time, error)
 	SaveReconciledUntil(ctx context.Context, symbol string, resolution lightspeed.Resolution, until time.Time) error
@@ -127,20 +126,11 @@ func (u *UseCase) reconcile(ctx context.Context, symbol string, resolution light
 	if isFirst || isNewDay {
 		from = u.now().Add(-u.lookbacks[resolution])
 	}
-	expected, err := u.history.ListOHLC(ctx, symbol, resolution, from, until)
+	_, corrections, err := correct(ctx, u.repository, u.history, symbol, resolution, from, until)
 	if err != nil {
-		return fmt.Errorf("get DNSE OHLC: %w", err)
+		return err
 	}
-	stored, err := u.repository.ListOHLC(ctx, symbol, resolution, from, until)
-	if err != nil {
-		return fmt.Errorf("list stored OHLC: %w", err)
-	}
-
-	corrections := difference(expected, stored)
 	if len(corrections) > 0 {
-		if err := u.repository.SaveManyOHLC(ctx, corrections); err != nil {
-			return fmt.Errorf("save %d OHLC: %w", len(corrections), err)
-		}
 		u.logger.Info("OHLC corrected",
 			otelx.String("symbol", symbol),
 			otelx.String("resolution", string(resolution)),

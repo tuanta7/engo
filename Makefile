@@ -1,13 +1,20 @@
+LOCAL_COMPOSE := docker compose -f build/docker/docker-compose.local.yaml
 TEST_COMPOSE := docker compose -f build/docker/docker-compose.test.yaml
 MOCKERY_IMAGE := vektra/mockery:v3.10.0
 
-.PHONY: get-ipv4 run-infra run-ingestor run-priceboard run-backtester run-web generate-mocks start-test-services stop-test-services test
+.PHONY: get-ipv4 run-infra run-services stop-services run-ingestor run-priceboard run-backtester backfill run-web generate-mocks start-test-services stop-test-services test
 
 get-ipv4:
 	curl -4 ifconfig.me
 
 run-infra:
-	docker compose -f build/docker/docker-compose.local.yaml up -d --wait
+	$(LOCAL_COMPOSE) up -d --wait redis mongo
+
+run-services:
+	$(LOCAL_COMPOSE) --env-file .env up -d --build --wait
+
+stop-services:
+	$(LOCAL_COMPOSE) down
 
 run-ingestor: run-infra
 	go run ./cmd/ingestor
@@ -17,6 +24,10 @@ run-priceboard:
 
 run-backtester:
 	go run ./cmd/backtester
+
+# Example: make backfill SYMBOLS=HPG,FPT RESOLUTION=1H FROM=2026-01-01 TO=2026-06-30
+backfill:
+	go run ./cmd/backfill -symbols "$(SYMBOLS)" -resolution "$(RESOLUTION)" -from "$(FROM)" -to "$(TO)"
 
 run-web:
 	cd web && pnpm dev

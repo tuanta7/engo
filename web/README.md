@@ -8,10 +8,10 @@ pnpm dev
 pnpm test && pnpm lint && pnpm build
 ```
 
-| Variable                        | Default                    |                                              |
-| ------------------------------- | -------------------------- | -------------------------------------------- |
-| `PRICEBOARD_URL`                | `http://localhost:8080`    | Priceboard, as seen by the Next.js server    |
-| `BACKTESTER_URL`                | `http://localhost:8090`    | Backtester, as seen by the Next.js server    |
-| `NEXT_PUBLIC_PRICEBOARD_WS_URL` | `ws://<page host>:8080/ws` | Priceboard WebSocket, as seen by the browser |
+| Variable              | Default                   |                                               |
+| --------------------- | ------------------------- | --------------------------------------------- |
+| `NEXT_PUBLIC_API_URL` | `http://<page host>:8000` | nginx, for the browser and the Next.js server |
 
-`/api/*` is forwarded to the services, so they need no CORS. The WebSocket goes straight to the priceboard, which must list the page's origin in `PRICEBOARD_HTTP_ALLOWED_ORIGINS`.
+The Next.js server uses `localhost` as the default host. `/api/*` is forwarded to nginx, so it needs no CORS. The WebSocket goes straight to nginx, and the priceboard must list the page's origin in `PRICEBOARD_HTTP_ALLOWED_ORIGINS`.
+
+Tailwind is used for layout and alignment only. Everything else keeps the browser's own styles.

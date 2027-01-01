@@ -2,9 +2,14 @@
 
 import { useState } from "react";
 import { ConditionGroupEditor, toGroup } from "./condition-group-editor";
+import {
+  countConditionsUsing,
+  indicatorNameError,
+  priceFields,
+  removeIndicator,
+  renameIndicator,
+} from "./strategy-indicators";
 import type { IndicatorSpec, Strategy } from "./types";
-
-const priceFields = ["close", "open", "high", "low", "volume"];
 
 type EditorProps = {
   strategy: Strategy;
@@ -31,12 +36,11 @@ export function StrategyEditor(props: EditorProps) {
   const canUseForm =
     !draftError && toGroup(strategy.entry) && toGroup(strategy.exit);
   return (
-    <section className="space-y-4 rounded border border-neutral-200 p-4">
+    <section className="space-y-4">
       <header className="flex items-center justify-between">
-        <h2 className="font-semibold">Strategy</h2>
+        <h2>Strategy</h2>
         <button
           type="button"
-          className="button"
           disabled={isJSON && !canUseForm}
           onClick={() =>
             setDraft(isJSON ? undefined : JSON.stringify(strategy, null, 2))
@@ -49,12 +53,12 @@ export function StrategyEditor(props: EditorProps) {
         <>
           <textarea
             aria-label="Strategy JSON"
-            className="field h-96 w-full font-mono"
+            className="box-border h-96 w-full"
             spellCheck={false}
             value={draft}
             onChange={(event) => editDraft(event.target.value)}
           />
-          <p className="text-sm text-neutral-600">
+          <p>
             {draftError ??
               (canUseForm
                 ? "Conditions can also be nested here."
@@ -93,10 +97,15 @@ function StrategyForm({ strategy, onChange, specs }: EditorProps) {
     setIndicator(name, type);
   }
 
-  function removeIndicator(name: string) {
-    const indicators = { ...strategy.indicators };
-    delete indicators[name];
-    onChange({ ...strategy, indicators });
+  function confirmRemoval(name: string) {
+    const conditionCount = countConditionsUsing(strategy, name);
+    const consequence =
+      conditionCount > 0
+        ? ` This also removes ${conditionCount} ${conditionCount === 1 ? "condition that uses" : "conditions that use"} it.`
+        : "";
+    if (window.confirm(`Remove indicator "${name}"?${consequence}`)) {
+      onChange(removeIndicator(strategy, name));
+    }
   }
 
   function setRisk(limit: keyof Strategy["risk"], value: string) {
@@ -108,10 +117,10 @@ function StrategyForm({ strategy, onChange, specs }: EditorProps) {
 
   return (
     <>
-      <label className="grid gap-1 text-sm">
+      <label className="grid gap-1">
         Name
         <input
-          className="field max-w-md"
+          className="max-w-md"
           value={strategy.name}
           onChange={(event) =>
             onChange({ ...strategy, name: event.target.value })
@@ -119,13 +128,21 @@ function StrategyForm({ strategy, onChange, specs }: EditorProps) {
         />
       </label>
 
-      <fieldset className="space-y-2 text-sm">
-        <legend className="mb-1 font-medium">Indicators</legend>
+      <fieldset className="space-y-2">
+        <legend className="mb-1">Indicators</legend>
         {Object.entries(strategy.indicators).map(([name, indicator]) => {
           const spec = specOf(indicator.type);
           return (
             <div key={name} className="flex flex-wrap items-center gap-3">
-              <code className="w-20">{name}</code>
+              <IndicatorNameInput
+                name={name}
+                otherNames={Object.keys(strategy.indicators).filter(
+                  (other) => other !== name,
+                )}
+                onRename={(newName) =>
+                  onChange(renameIndicator(strategy, name, newName))
+                }
+              />
               <span className="w-36" title={spec?.description}>
                 {spec?.label ?? indicator.type}
               </span>
@@ -134,7 +151,7 @@ function StrategyForm({ strategy, onChange, specs }: EditorProps) {
                   {param.name}
                   <input
                     type="number"
-                    className="field w-20"
+                    className="w-20"
                     min={param.min}
                     max={param.max}
                     step={param.integer ? 1 : "any"}
@@ -151,9 +168,8 @@ function StrategyForm({ strategy, onChange, specs }: EditorProps) {
               ))}
               <button
                 type="button"
-                className="button"
                 aria-label={`Remove ${name}`}
-                onClick={() => removeIndicator(name)}
+                onClick={() => confirmRemoval(name)}
               >
                 ✕
               </button>
@@ -162,7 +178,6 @@ function StrategyForm({ strategy, onChange, specs }: EditorProps) {
         })}
         <select
           aria-label="Add indicator"
-          className="field"
           value=""
           onChange={(event) => addIndicator(event.target.value)}
         >
@@ -192,13 +207,13 @@ function StrategyForm({ strategy, onChange, specs }: EditorProps) {
         onChange={(exit) => onChange({ ...strategy, exit })}
       />
 
-      <fieldset className="flex flex-wrap gap-4 text-sm">
-        <legend className="mb-1 font-medium">Risk limits</legend>
+      <fieldset className="flex flex-wrap gap-4">
+        <legend className="mb-1">Risk limits</legend>
         <label className="flex items-center gap-1">
           Stop loss %
           <input
             type="number"
-            className="field w-20"
+            className="w-20"
             min={0}
             max={99}
             step="any"
@@ -210,7 +225,7 @@ function StrategyForm({ strategy, onChange, specs }: EditorProps) {
           Take profit %
           <input
             type="number"
-            className="field w-20"
+            className="w-20"
             min={0}
             max={1000}
             step="any"
@@ -219,6 +234,45 @@ function StrategyForm({ strategy, onChange, specs }: EditorProps) {
           />
         </label>
       </fieldset>
+    </>
+  );
+}
+
+/** Renames when editing ends, so a half-typed name never reaches the strategy. */
+function IndicatorNameInput({
+  name,
+  otherNames,
+  onRename,
+}: {
+  name: string;
+  otherNames: string[];
+  onRename: (newName: string) => void;
+}) {
+  const [draft, setDraft] = useState(name);
+  const error = indicatorNameError(draft, otherNames);
+
+  return (
+    <>
+      <input
+        aria-label={`Name of indicator ${name}`}
+        aria-invalid={error !== ""}
+        className="w-28"
+        ref={(input) => input?.setCustomValidity(error)}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          if (!error && draft !== name) {
+            onRename(draft);
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+      />
+      {error && <span role="alert">{error}</span>}
     </>
   );
 }

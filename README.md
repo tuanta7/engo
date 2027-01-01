@@ -5,9 +5,9 @@ Live Vietnamese stock charts and strategy backtesting on DNSE market data, built
 ## Architecture
 
 ```
-DNSE ──► Ingestor ──► Redis ────► Priceboard ──► Web
-             │                        ▲           ▲
-             └──────► MongoDB ────────┴► Backtester
+DNSE ──► Ingestor ──► Redis ────► Priceboard ──► nginx ──► Web
+             │                        ▲            ▲
+             └──────► MongoDB ────────┴► Backtester┘
 ```
 
 | Service    | Purpose                                                  | Design                                            |
@@ -15,6 +15,7 @@ DNSE ──► Ingestor ──► Redis ────► Priceboard ──► Web
 | Ingestor   | Builds OHLC from DNSE trades and repairs what was missed | [ingestor.md](docs/system-design/ingestor.md)     |
 | Priceboard | OHLC history and live updates for the browser            | [priceboard.md](docs/system-design/priceboard.md) |
 | Backtester | Runs user-defined strategies over stored OHLC            | [backtester.md](docs/system-design/backtester.md) |
+| nginx      | One address for the priceboard and backtester            | [gateway.conf](build/nginx/gateway.conf)          |
 | Web        | Live chart and backtest page                             | [web](web/README.md)                              |
 
 Terms are defined in the [Glossary](docs/system-design/glossary.md).
@@ -27,22 +28,31 @@ Needs Go, Docker, pnpm and a [DNSE API key](https://developers.dnse.com.vn/docs/
 INGESTOR_DNSE_API_KEY=
 INGESTOR_DNSE_API_SECRET=
 INGESTOR_SYMBOLS=HPG,FPT,VNM
-INGESTOR_MONGO_URI=mongodb://localhost:27017
-INGESTOR_REDIS_URL=redis://localhost:6379/0
-PRICEBOARD_MONGO_URI=mongodb://localhost:27017
-PRICEBOARD_REDIS_URL=redis://localhost:6379/0
-PRICEBOARD_HTTP_ALLOWED_ORIGINS=localhost:3000
-BACKTESTER_MONGO_URI=mongodb://localhost:27017
 ```
 
-Then start each in its own terminal and open <http://localhost:3000>:
+Then start everything and open <http://localhost:3000>:
 
 ```sh
-make run-ingestor    # also starts Redis and MongoDB
-make run-priceboard
-make run-backtester
+make run-services    # Redis, MongoDB, the Go services and nginx, in Docker
 make run-web
 ```
+
+nginx serves both APIs and the WebSocket on <http://localhost:8000>, the only address the web app calls. The ingestor has no API, so it is not behind nginx. `make stop-services` stops everything and keeps the data.
+
+Two priceboards run behind nginx. Set `PRICEBOARD_REPLICAS` in `.env` to change that. Each one receives every update from Redis, so a browser can connect to any of them.
+
+The containers use the MongoDB container unless `CONTAINER_MONGO_URI` is set in `.env`. They do not read the `*_MONGO_URI` and `*_REDIS_URL` variables, which are for running a service outside Docker with `make run-ingestor`, `make run-priceboard` or `make run-backtester`. [env.example](env.example) lists every variable. To open the web app from an address other than `localhost:3000`, add it to `PRICEBOARD_HTTP_ALLOWED_ORIGINS`.
+
+### Backfill a date range
+
+The ingestor fills in missed history by itself. To load a specific range by hand:
+
+```sh
+make backfill SYMBOLS=HPG,FPT RESOLUTION=1H FROM=2026-01-01 TO=2026-06-30 \
+  INGESTOR_MONGO_URI=mongodb://localhost:27017
+```
+
+Dates are whole days in Vietnam time, both included. All four parameters are required. It uses the ingestor's DNSE key and MongoDB from `.env`; `INGESTOR_MONGO_URI` above points it at the MongoDB container instead. It is safe to repeat, and does not change how far the ingestor has reconciled. The backtester only uses OHLC up to that point, so it cannot use a symbol and resolution the ingestor has never reconciled. Open browsers only see the result after a reload.
 
 `make test` starts a separate MongoDB and Redis for the tests, runs all Go tests and stops them again. To run tests repeatedly, use `make start-test-services` once and then `go test`. `go test -short ./...` needs no Docker.
 

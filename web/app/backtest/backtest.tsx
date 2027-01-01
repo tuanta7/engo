@@ -77,10 +77,10 @@ export function Backtest({
   return (
     <>
       <form onSubmit={submit} className="space-y-6">
-        <fieldset className="flex flex-wrap gap-4 text-sm">
+        <fieldset className="flex flex-wrap gap-4">
           <label className="grid gap-1">
             Symbol
-            <select name="symbol" className="field">
+            <select name="symbol">
               {symbols.map((symbol) => (
                 <option key={symbol}>{symbol}</option>
               ))}
@@ -88,7 +88,7 @@ export function Backtest({
           </label>
           <label className="grid gap-1">
             Resolution
-            <select name="resolution" className="field">
+            <select name="resolution">
               {resolutions.map(({ value, label }) => (
                 <option key={value} value={value}>
                   {label}
@@ -103,7 +103,6 @@ export function Backtest({
               type="date"
               required
               defaultValue="2023-01-01"
-              className="field"
             />
           </label>
           <label className="grid gap-1">
@@ -113,7 +112,6 @@ export function Backtest({
               type="date"
               required
               defaultValue="2026-12-01"
-              className="field"
             />
           </label>
           <label className="grid gap-1">
@@ -124,7 +122,6 @@ export function Backtest({
               required
               min={1}
               defaultValue={100_000_000}
-              className="field"
             />
           </label>
         </fieldset>
@@ -136,9 +133,9 @@ export function Backtest({
         />
 
         {failure && (
-          <div role="alert" className="text-sm text-red-700">
-            <p className="font-medium">⚠ {failure.message}</p>
-            <ul className="list-inside list-disc">
+          <div role="alert">
+            <p>⚠ {failure.message}</p>
+            <ul>
               {failure.fields.map(({ path, message }) => (
                 <li key={path + message}>
                   <code>{path}</code>: {message}
@@ -147,7 +144,7 @@ export function Backtest({
             </ul>
           </div>
         )}
-        <button className="button-primary" disabled={isRunning}>
+        <button disabled={isRunning}>
           {isRunning ? "Running…" : "Run backtest"}
         </button>
       </form>
