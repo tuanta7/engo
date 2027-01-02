@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  CandlestickSeries,
-  createChart,
-  type IChartApi,
-  type ISeriesApi,
-} from "lightweight-charts";
+import { CandlestickSeries, createChart, type IChartApi, type ISeriesApi } from "lightweight-charts";
 import { useEffect, useRef, useState } from "react";
 import { formatDateTime, toChartTime } from "../market-time";
 import { useLiveOHLC, type ConnectionStatus } from "./use-live-ohlc";
@@ -34,9 +29,7 @@ export function OHLCChart({ symbol }: { symbol: string }) {
     chart.current = created;
     series.current = created.addSeries(CandlestickSeries);
     isFitted.current = false;
-    created.subscribeCrosshairMove(({ logical }) =>
-      setHoveredIndex(logical ?? undefined),
-    );
+    created.subscribeCrosshairMove(({ logical }) => setHoveredIndex(logical ?? undefined));
     return () => created.remove();
   }, []);
 
@@ -62,12 +55,12 @@ export function OHLCChart({ symbol }: { symbol: string }) {
         <span role="status">{statusLabels[status]}</span>
         {shown && (
           <span>
-            {formatDateTime(shown.openTime)} · O {shown.o} H {shown.h} L{" "}
-            {shown.l} C {shown.c} V {shown.v.toLocaleString("en-US")}
+            {formatDateTime(shown.openTime)} · O {shown.o} H {shown.h} L {shown.l} C {shown.c} V{" "}
+            {shown.v.toLocaleString("en-US")}
           </span>
         )}
       </p>
-      <div ref={container} className="h-[500px]" />
+      <div ref={container} className="h-125" />
     </>
   );
 }

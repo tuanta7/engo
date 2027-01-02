@@ -23,8 +23,7 @@ func NewOHLCHistory(client OHLCClient) *OHLCHistory {
 	return &OHLCHistory{client: client}
 }
 
-// ListOHLC returns the periods opening in [from, to), oldest first. The last
-// one may still be live.
+// ListOHLC returns the periods opening in [from, to), oldest first. The last one may still be live.
 func (h *OHLCHistory) ListOHLC(ctx context.Context, symbol string, resolution lightspeed.Resolution, from, to time.Time) ([]domain.OHLC, error) {
 	var history []domain.OHLC
 	for from.Before(to) {
