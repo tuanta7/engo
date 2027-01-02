@@ -15,8 +15,8 @@ type GetOHLCParams struct {
 	Symbol     string                // Mã chứng khoán / chỉ số (required)
 	MarketType lightspeed.MarketType // Loại thị trường, sent as "type" (optional)
 	Resolution lightspeed.Resolution // Khung thời gian nến (required)
-	From       time.Time             // Thời gian bắt đầu (required)
-	To         time.Time             // Thời gian kết thúc, defaults to now
+	From       time.Time             // Thời gian bắt đầu, inclusive (required)
+	To         time.Time             // Thời gian kết thúc, inclusive, defaults to now
 }
 
 func (p GetOHLCParams) query(now time.Time) (url.Values, error) {
@@ -44,7 +44,8 @@ func (p GetOHLCParams) query(now time.Time) (url.Values, error) {
 		q.Set("type", string(p.MarketType))
 	}
 	q.Set("resolution", string(p.Resolution))
-	q.Set("from", strconv.FormatInt(p.From.Unix(), 10))
+	// DNSE leaves out the period that opens exactly at "from".
+	q.Set("from", strconv.FormatInt(p.From.Unix()-1, 10))
 	q.Set("to", strconv.FormatInt(to.Unix(), 10))
 	return q, nil
 }
@@ -81,11 +82,11 @@ func (c *Client) GetOHLC(ctx context.Context, params GetOHLCParams) (*GetOHLCRes
 		return nil, err
 	}
 
-	candles, err := resp.toOHLC(params)
+	periods, err := resp.toOHLC(params)
 	if err != nil {
 		return nil, fmt.Errorf("lightspeed/rest: GetOHLC: %w", err)
 	}
-	return &GetOHLCResult{OHLC: candles, NextTime: resp.NextTime}, nil
+	return &GetOHLCResult{OHLC: periods, NextTime: resp.NextTime}, nil
 }
 
 func (r ohlcResponse) toOHLC(params GetOHLCParams) ([]lightspeed.OHLC, error) {
@@ -95,9 +96,9 @@ func (r ohlcResponse) toOHLC(params GetOHLCParams) ([]lightspeed.OHLC, error) {
 			n, len(r.Open), len(r.High), len(r.Low), len(r.Close), len(r.Volume))
 	}
 
-	candles := make([]lightspeed.OHLC, n)
+	periods := make([]lightspeed.OHLC, n)
 	for i := range n {
-		candles[i] = lightspeed.OHLC{
+		periods[i] = lightspeed.OHLC{
 			Symbol:     params.Symbol,
 			Resolution: params.Resolution,
 			Type:       string(params.MarketType),
@@ -109,5 +110,5 @@ func (r ohlcResponse) toOHLC(params GetOHLCParams) ([]lightspeed.OHLC, error) {
 			Volume:     lightspeed.Int64(r.Volume[i]),
 		}
 	}
-	return candles, nil
+	return periods, nil
 }

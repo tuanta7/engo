@@ -1,6 +1,6 @@
 import { Suspense } from "react";
-import { CandleChart } from "./candle-chart";
-import { getCandles, getSymbols } from "./api";
+import { getSymbols } from "../api";
+import { OHLCChart } from "./ohlc-chart";
 import { SymbolSelect } from "./symbol-select";
 
 async function Priceboard({
@@ -12,11 +12,10 @@ async function Priceboard({
     return <p>No symbols</p>;
   }
 
-  const candles = await getCandles(symbol);
   return (
     <>
       <SymbolSelect symbols={symbols} value={symbol} />
-      <CandleChart key={symbol} candles={candles} />
+      <OHLCChart key={symbol} symbol={symbol} />
     </>
   );
 }

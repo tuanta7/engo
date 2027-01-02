@@ -46,7 +46,7 @@ return c.Run(ctx) // blocks; closes the connection when it returns
 
 There is one handler per message type, and each `Subscribe*` call replaces the previous one. A handler that returns an error stops `Run`.
 
-The client does not reconnect automatically. After `Run` fails, create a new client and subscribe again.
+`Run` reconnects with backoff, signs in again and restores every subscription. DNSE closes each connection after 8 hours, so this is routine. Messages sent while disconnected are lost: use `WithOnReconnect` to load what was missed over REST. `Run` returns when `ctx` is done, on rejected credentials, on an error message from the server or when a handler fails.
 
 ## REST
 
@@ -63,4 +63,4 @@ res, err := c.GetOHLC(ctx, rest.GetOHLCParams{
 // next available period when the range did not hold enough data.
 ```
 
-Requests are signed the same way as `dnse/api/common.py`. Non-2xx responses return `*rest.APIError`.
+Requests are signed the same way as `dnse/api/common.py`. Network errors, `429` and `5xx` are retried with backoff. Other non-2xx responses return `*rest.APIError`.

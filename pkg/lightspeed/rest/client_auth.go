@@ -13,10 +13,6 @@ import (
 	"github.com/tuanta7/engo/pkg/lightspeed"
 )
 
-const signatureAlgorithm = "hmac-sha256"
-
-// signingTransport signs every request the same way as the Python SDK
-// (dnse/api/common.py): an HMAC over the method, path, date and nonce.
 type signingTransport struct {
 	next       http.RoundTripper
 	apiKey     string
@@ -24,6 +20,21 @@ type signingTransport struct {
 	apiVersion string
 	now        func() time.Time
 	nonce      func() string
+}
+
+func newSigningTransport(cfg Config) *signingTransport {
+	next := cfg.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	return &signingTransport{
+		next:       next,
+		apiKey:     cfg.APIKey,
+		apiSecret:  cfg.APISecret,
+		apiVersion: cfg.APIVersion,
+		now:        time.Now,
+		nonce:      lightspeed.GenerateNonce,
+	}
 }
 
 func (t *signingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -46,7 +57,6 @@ func (t *signingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	return t.next.RoundTrip(signed)
 }
 
-// signingString covers the path only: the query string is not signed.
 func signingString(method string, u *url.URL, date, nonce string) string {
 	if method == "" {
 		method = http.MethodGet
@@ -63,21 +73,8 @@ func sign(secret, message string) string {
 }
 
 func signatureHeader(apiKey, signature, nonce string) string {
-	return fmt.Sprintf(`Signature keyId=%q,algorithm=%q,headers="(request-target) date",signature=%q,nonce=%q`,
-		apiKey, signatureAlgorithm, signature, nonce)
-}
-
-func newSigningTransport(cfg Config) *signingTransport {
-	next := cfg.Transport
-	if next == nil {
-		next = http.DefaultTransport
-	}
-	return &signingTransport{
-		next:       next,
-		apiKey:     cfg.APIKey,
-		apiSecret:  cfg.APISecret,
-		apiVersion: cfg.APIVersion,
-		now:        time.Now,
-		nonce:      lightspeed.GenerateNonce,
-	}
+	return fmt.Sprintf(
+		`Signature keyId=%q,algorithm="hmac-sha256",headers="(request-target) date",signature=%q,nonce=%q`,
+		apiKey, signature, nonce,
+	)
 }

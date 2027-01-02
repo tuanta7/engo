@@ -8,25 +8,32 @@ import (
 
 	"github.com/joho/godotenv"
 	"github.com/kelseyhightower/envconfig"
+	"github.com/tuanta7/engo/pkg/lightspeed"
+	"github.com/tuanta7/engo/pkg/lightspeed/websocket"
 )
 
 const envPrefix = "INGESTOR"
 
 type Config struct {
-	DNSE     DNSEConfig
-	Mongo    MongoConfig
-	Redis    RedisConfig
-	Backfill BackfillConfig
-	Symbols  []string `split_words:"true" required:"true"`
+	DNSE    DNSEConfig
+	Mongo   MongoConfig
+	Redis   RedisConfig
+	History HistoryConfig
+	Symbols []string `split_words:"true" required:"true"`
 }
 
-type BackfillConfig struct {
-	Lookback time.Duration `split_words:"true" default:"72h"`
+type HistoryConfig struct {
+	// Lookback lists the resolutions to store and how far back each one starts.
+	// DNSE itself keeps about 3 months of resolutions below 1H.
+	Lookback map[lightspeed.Resolution]time.Duration `split_words:"true" default:"1:2160h,15:2160h,1H:17520h,1D:87600h"`
 }
 
 type DNSEConfig struct {
 	APIKey    string `split_words:"true" required:"true"`
 	APISecret string `split_words:"true" required:"true"`
+
+	RESTURL      string `envconfig:"REST_URL" default:"https://openapi.dnse.com.vn"`
+	WebSocketURL string `envconfig:"WEBSOCKET_URL" default:"wss://ws-openapi.dnse.com.vn/v1/stream"`
 }
 
 type MongoConfig struct {
@@ -58,8 +65,16 @@ func (c Config) validate() error {
 	if len(c.Symbols) == 0 {
 		errs = append(errs, fmt.Errorf("%s_SYMBOLS must not be empty", envPrefix))
 	}
-	if c.Backfill.Lookback <= 0 {
-		errs = append(errs, fmt.Errorf("%s_BACKFILL_LOOKBACK must be positive", envPrefix))
+	if _, ok := c.History.Lookback[liveResolution]; !ok {
+		errs = append(errs, fmt.Errorf("%s_HISTORY_LOOKBACK must include resolution %s", envPrefix, liveResolution))
+	}
+	for resolution, lookback := range c.History.Lookback {
+		if !resolution.Valid() || lookback <= 0 {
+			errs = append(errs, fmt.Errorf("%s_HISTORY_LOOKBACK: invalid entry %s:%s", envPrefix, resolution, lookback))
+		}
+	}
+	if len(c.Symbols) > websocket.MaxSubscriptionsPerConn {
+		errs = append(errs, fmt.Errorf("%s_SYMBOLS must not exceed %d symbols", envPrefix, websocket.MaxSubscriptionsPerConn))
 	}
 	for name, value := range map[string]string{
 		envPrefix + "_DNSE_API_KEY":    c.DNSE.APIKey,

@@ -62,7 +62,7 @@ func (c *Client) authenticate(ctx context.Context) error {
 		c.cfg.Logger.Debug("authenticated", zap.String("user_id", resp.UserID))
 		return nil
 	case "auth_error", "error":
-		return fmt.Errorf("%s auth failed: %s: %s", errPrefix, resp.Code, resp.Message)
+		return &AuthError{Code: resp.Code, Message: resp.Message}
 	default:
 		return fmt.Errorf("%s unexpected auth response %q", errPrefix, resp.Action)
 	}
